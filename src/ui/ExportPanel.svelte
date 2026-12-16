@@ -9,12 +9,14 @@
   let paper = $state<PaperName>('A4');
   let denom = $state<Denom | null>(null); // null = podle toho, co se vejde
   let page = $state<'plan' | 'table'>('plan');
+  let work = $state(false);
+  const hasWork = $derived((app.floor.annotations ?? []).some((a) => a.kind === 'workNote'));
   let busy = $state(false);
   let msg = $state('');
   let canvas: HTMLCanvasElement | undefined = $state();
 
   const eff = $derived<Denom>(denom ?? suggestDenom(app.floor, paper));
-  const opts = $derived<ExportOpts>({ paper, denom: eff, project: app.projectName });
+  const opts = $derived<ExportOpts>({ paper, denom: eff, project: app.projectName, work });
   const lay = $derived(app.showExport ? layoutFor(app.floor, opts) : null);
 
   $effect(() => {
@@ -51,6 +53,7 @@
           <div class="seg"><button class:on={paper === 'A4'} onclick={() => (paper = 'A4')}>A4</button><button class:on={paper === 'A3'} onclick={() => (paper = 'A3')}>A3</button></div></div>
       </div>
       {#if lay && !lay.fits}<div class="notice err"><Icon name="alert" size={20} /><span>V měřítku 1:{eff} se půdorys na {paper} nevejde. Zkuste 1:100 nebo A3.</span></div>{/if}
+      {#if hasWork}<div class="row"><span>Tisknout pracovní poznámky</span><button class="switch" class:on={work} role="switch" aria-label="Tisknout pracovní poznámky" aria-checked={work} onclick={() => (work = !work)}></button></div>{/if}
       <div class="seg tabs">
         <button class:on={page === 'plan'} onclick={() => (page = 'plan')}>List 1: půdorys</button>
         <button class:on={page === 'table'} onclick={() => (page = 'table')}>List 2: místnosti</button>

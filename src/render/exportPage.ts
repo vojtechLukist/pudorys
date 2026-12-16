@@ -7,7 +7,7 @@ import { drawFloor } from './draw';
 import { LIGHT_THEME } from './theme';
 
 /** Co potřebuje kreslení listu vedle samotného výkresu. */
-export interface PageMeta { project: string; date: string }
+export interface PageMeta { project: string; date: string; /** vytisknout i pracovní poznámky */ work?: boolean }
 
 const INK = '#2b2f33', LINE = '#2b2f33', MUTED = '#6b7280';
 const fm = (v: number) => v.toFixed(2).replace('.', ',');
@@ -18,7 +18,7 @@ export const pagePx = (mmW: number, mmH: number) => ({ w: mmW * K, h: mmH * K })
 /** List s půdorysem: výkres + razítko (projekt, měřítko, formát, datum, legenda, měřítková úsečka). */
 export function drawPlanPage(ctx: CanvasRenderingContext2D, floor: Floor, lay: PageLayout, meta: PageMeta): void {
   const { w, h } = pagePx(lay.pageW, lay.pageH);
-  drawFloor(ctx, w, h, floor, lay.viewport, { grid: false, preview: null, showDims: true, paper: '#ffffff', theme: { ...LIGHT_THEME, paper: '#ffffff' } });
+  drawFloor(ctx, w, h, floor, lay.viewport, { grid: false, preview: null, showDims: true, paper: '#ffffff', theme: { ...LIGHT_THEME, paper: '#ffffff' }, notes: { show: true, work: !!meta.work, printOnly: true } });
 
   const m = MARGIN_MM * K, tH = TITLE_MM * K;
   ctx.strokeStyle = LINE; ctx.lineWidth = 1.2; ctx.setLineDash([]);
@@ -33,7 +33,9 @@ export function drawPlanPage(ctx: CanvasRenderingContext2D, floor: Floor, lay: P
   ctx.font = '700 17px Helvetica, Arial, sans-serif';
   ctx.fillText(meta.project, m + 12, ty + 26);
   ctx.font = '400 12px Helvetica, Arial, sans-serif'; ctx.fillStyle = MUTED;
-  ctx.fillText('Půdorys · rozměry v cm', m + 12, ty + 46);
+  const titles = (floor.annotations ?? []).filter((a) => a.kind === 'title' && a.print && a.text.trim()).map((a) => a.text.replace(/\s*\n\s*/g, ' ').trim());
+  const heading = titles.join(' · ');
+  ctx.fillText((heading.length > 46 ? heading.slice(0, 45) + '…' : heading || 'Půdorys') + ' · rozměry v cm', m + 12, ty + 46);
   ctx.fillText(`Měřítko 1:${lay.denom}   ·   ${lay.paper}   ·   ${meta.date}`, m + 12, ty + 64);
 
   // legenda kót

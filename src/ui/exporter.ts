@@ -3,11 +3,11 @@ import type { Floor } from '../core/model';
 import { drawPlanPage, drawTablePage, pagePx } from '../render/exportPage';
 import { SvgContext } from '../render/svgContext';
 
-export interface ExportOpts { paper: PaperName; denom: Denom; project: string }
+export interface ExportOpts { paper: PaperName; denom: Denom; project: string; /** vytisknout i pracovní poznámky */ work?: boolean }
 
 const DPI = 220;
 const today = () => new Date().toLocaleDateString('cs-CZ');
-const meta = (o: ExportOpts) => ({ project: o.project || 'Půdorys', date: today() });
+const meta = (o: ExportOpts) => ({ project: o.project || 'Půdorys', date: today(), work: o.work });
 
 function canvasFor(mmW: number, mmH: number, dpi: number): { c: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
   const { w, h } = pagePx(mmW, mmH);

@@ -18,10 +18,13 @@ import { snapFurniturePose } from '../core/furniture/snap';
 import { syncFurniturePoses } from '../core/furniture/walls';
 import { gridStep, type Viewport } from '../render/viewport';
 import { WallTool } from '../tools/wallTool';
+import { NoteTool } from '../tools/noteTool';
+import { syncAnnotations } from '../core/annotations/anchor';
+import { addAnnotationCommand, patchAnnotationCommand, removeAnnotationCommand, NOTE_DEFAULTS, type Annotation, type AnnotationKind } from '../core/model';
 
-const syncedFloor = (f: Floor): Floor => { normalizeFloor(f); syncFurniturePoses(f); return f; };
+const syncedFloor = (f: Floor): Floor => { normalizeFloor(f); syncFurniturePoses(f); syncAnnotations(f); return f; };
 
-export type ToolName = 'select' | 'wall' | 'window' | 'door' | 'passage' | 'roof' | 'attic';
+export type ToolName = 'select' | 'wall' | 'window' | 'door' | 'passage' | 'roof' | 'attic' | 'note';
 /** co nástroj „Prvky podkroví“ vkládá */
 export type AtticKind = 'roofWindow' | 'dormer' | ObstacleKind;
 const OPENING_TOOLS: Record<string, OpeningKind> = { window: 'window', door: 'door', passage: 'passage' };
@@ -43,6 +46,14 @@ export class AppState {
   select: SelectTool;
   opening: OpeningTool;
   pl: FurnitureTool;
+  note: NoteTool;
+  /** vrstvy: poznámky a pracovní poznámky (zap/vyp) */
+  showNotes = $state(true);
+  showWork = $state(true);
+  /** rozepsaný text vybrané poznámky (do historie se zapíše až po dopsání) */
+  noteDraft = $state<{ id: string; text: string } | null>(null);
+  /** textové pole panelu poznámky (kvůli klávesnici iPadu se zaměřuje přímo v obsluze klepnutí) */
+  noteInput: HTMLTextAreaElement | null = null;
   /** Planner: právě zadávaný rozměr položky na číselné klávesnici (cm; u úhlu stupně) */
   fEdit = $state<{ field: 'w' | 'd' | 'h' | 'rot' | 'gap'; side?: DimSide; typed: string } | null>(null);
   /** vlastní šablony nábytku (uložené mimo projekt) */
@@ -89,6 +100,12 @@ export class AppState {
       execute: (c: Command) => { this.history.execute(c); this.changed(); },
       snapTol: () => 14 / this.view.scale,
       grid: () => (this.snapGrid ? gridStep(this.view.scale) : 0),
+    });
+    this.note = new NoteTool({
+      floor: () => this.history.floor,
+      execute: (c: Command) => { this.history.execute(c); this.changed(); },
+      snapTol: () => 14 / this.view.scale,
+      layers: () => ({ showNotes: this.showNotes, showWork: this.showWork }),
     });
     this.wall = new WallTool({
       floor: () => this.history.floor,
@@ -528,6 +545,7 @@ export class AppState {
   }
 
   setTool(t: ToolName): void {
+    this.commitNoteDraft(); this.note.cancel(); if (t !== 'note') this.note.selectedId = null;
     this.dimEdit = null; this.wizard.on = false; this.opening.cancel();
     if (t in OPENING_TOOLS) this.opening.kind = OPENING_TOOLS[t]!; this.wall.finish(); this.select.cancel(); this.tool = t; this.touch(); }
   setWall(p: { thickness?: number; justify?: Justify; type?: WallType }): void {
@@ -538,11 +556,70 @@ export class AppState {
   deleteSelected(): void { const w = this.selectedWall; if (!w) return; this.history.execute(deleteWallCommand(this.floor, w.id)); this.select.selection = null; this.changed(); }
   get floor(): Floor { return this.history.floor; }
   touch(): void { this.rev++; }
-  changed(): void { syncFurniturePoses(this.floor); this.rev++; this.save(); }
-  undo(): void { this.pl.cancel(); this.wall.finish(); this.select.cancel(); if (this.history.undo()) this.changed(); }
-  redo(): void { this.pl.cancel(); this.wall.finish(); this.select.cancel(); if (this.history.redo()) this.changed(); }
-  replaceFloor(f: Floor): void { this.select.selection = null; this.pl.cancel(); this.pl.selectedId = null; this.fEdit = null; this.history = new History(syncedFloor(f)); this.wall.finish(); this.changed(); }
-  clear(): void { this.select.selection = null; this.pl.cancel(); this.pl.selectedId = null; this.fEdit = null; this.history = new History(createFloor()); this.wall.finish(); this.changed(); }
+  changed(): void { syncFurniturePoses(this.floor); syncAnnotations(this.floor); this.note.validate(); this.rev++; this.save(); }
+  undo(): void { this.noteDraft = null; this.pl.cancel(); this.wall.finish(); this.select.cancel(); if (this.history.undo()) this.changed(); }
+  redo(): void { this.noteDraft = null; this.pl.cancel(); this.wall.finish(); this.select.cancel(); if (this.history.redo()) this.changed(); }
+  replaceFloor(f: Floor): void { this.note.selectedId = null; this.noteDraft = null; this.select.selection = null; this.pl.cancel(); this.pl.selectedId = null; this.fEdit = null; this.history = new History(syncedFloor(f)); this.wall.finish(); this.changed(); }
+  clear(): void { this.note.selectedId = null; this.noteDraft = null; this.select.selection = null; this.pl.cancel(); this.pl.selectedId = null; this.fEdit = null; this.history = new History(createFloor()); this.wall.finish(); this.changed(); }
+
+  // ------------------------------------------------------------ poznámky
+
+  /** Vybraná poznámka (kopie, aby se panel po změně překreslil). */
+  get selectedNote(): Annotation | null {
+    void this.rev;
+    this.note.validate();
+    const a = this.note.selected;
+    return a ? { ...a, anchor: a.anchor ? { ...a.anchor, offset: { ...a.anchor.offset } } : null, leaderTo: a.leaderTo ? { ...a.leaderTo } : null } : null;
+  }
+  /** Textové pole zaměří a vybere v něm text (volat přímo z obsluhy klepnutí, jinak iPad klávesnici neotevře). */
+  focusNoteText(): void {
+    const a = this.note.selected, el = this.noteInput; if (!a || !el) return;
+    el.value = a.text; this.noteDraft = { id: a.id, text: a.text };
+    el.focus(); el.select();
+  }
+  /** Dopsaný text zapíše jedním příkazem; prázdný text poznámku smaže. */
+  commitNoteDraft(): void {
+    const d = this.noteDraft; this.noteDraft = null;
+    if (!d) return;
+    const a = this.floor.annotations?.find((x) => x.id === d.id);
+    if (!a || a.text === d.text) return;
+    if (!d.text.trim()) { this.history.execute(removeAnnotationCommand(this.floor, a.id)); this.note.selectedId = null; }
+    else this.history.execute(patchAnnotationCommand(this.floor, a.id, { text: d.text }));
+    this.changed();
+  }
+  selectNote(id: string | null): void { this.commitNoteDraft(); this.note.selectedId = id; this.touch(); }
+  setNoteKind(k: AnnotationKind): void { this.note.kind = k; this.touch(); }
+  /** Změní typ vybrané poznámky (velikost a tučnost zůstanou, jen u nadpisu se použije výchozí). */
+  changeNoteType(k: AnnotationKind): void {
+    this.commitNoteDraft();
+    const a = this.note.selected; this.note.kind = k; if (!a || a.kind === k) { this.touch(); return; }
+    const d = NOTE_DEFAULTS[k];
+    const tip = a.leaderTo ?? { x: a.x + Math.round(a.size * 4), y: a.y + Math.round(a.size * 3) };
+    this.history.execute(patchAnnotationCommand(this.floor, a.id, { kind: k, leaderTo: k === 'callout' ? tip : null, print: k === 'workNote' ? false : a.kind === 'workNote' ? true : a.print, ...(k === 'title' ? { size: d.size, bold: true } : {}) }));
+    this.changed();
+  }
+  setNote(p: Partial<Pick<Annotation, 'size' | 'bold' | 'print' | 'rotation'>>): void {
+    this.commitNoteDraft();
+    const a = this.note.selected; if (!a) return;
+    const q = { ...p };
+    if (q.size !== undefined) q.size = Math.max(20, Math.min(5000, Math.round(q.size)));
+    if (q.rotation !== undefined) q.rotation = ((Math.round(q.rotation) % 360) + 360) % 360;
+    this.history.execute(patchAnnotationCommand(this.floor, a.id, q)); this.changed();
+  }
+  rotateNote(deg: number): void { const a = this.note.selected; if (a) this.setNote({ rotation: a.rotation + deg }); }
+  detachNote(): void { const a = this.note.selected; if (!a?.anchor) return; this.history.execute(patchAnnotationCommand(this.floor, a.id, { anchor: null })); this.changed(); }
+  duplicateNote(): void {
+    this.commitNoteDraft();
+    const a = this.note.selected; if (!a) return;
+    const { id: _id, ...rest } = structuredClone(a);
+    const dx = Math.round(a.size * 1.5), dy = Math.round(a.size * 1.5);
+    this.history.execute(addAnnotationCommand(this.floor, { ...rest, x: a.x + dx, y: a.y + dy, anchor: null, leaderTo: a.leaderTo ? { x: a.leaderTo.x + dx, y: a.leaderTo.y + dy } : null }));
+    this.note.selectedId = this.floor.annotations!.at(-1)!.id; this.changed();
+  }
+  deleteNote(): void {
+    const a = this.note.selected; if (!a) return;
+    this.noteDraft = null; this.history.execute(removeAnnotationCommand(this.floor, a.id)); this.note.selectedId = null; this.changed();
+  }
 
   private save(): void { try { localStorage.setItem(KEY, JSON.stringify(this.history.floor)); } catch { /* bez úložiště */ } }
   private load(): void {

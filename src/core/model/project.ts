@@ -13,7 +13,7 @@ export function createProject(name: string, created = new Date().toISOString().s
   };
 }
 
-const PREFIX: Record<Collection, string> = { nodes: 'n', walls: 'w', dimensions: 'd', openings: 'o', rooms: 'r', furniture: 'fu', roofPlanes: 'rp', roofOpenings: 'ro', dormers: 'dm', obstacles: 'ob' };
+const PREFIX: Record<Collection, string> = { nodes: 'n', walls: 'w', dimensions: 'd', openings: 'o', rooms: 'r', furniture: 'fu', roofPlanes: 'rp', roofOpenings: 'ro', dormers: 'dm', obstacles: 'ob', annotations: 'an' };
 
 /** Doplní vrstvy, které starší soubor nemá (např. nábytek). Vrací stejný objekt. */
 export function normalizeFloor(f: Floor): Floor {
@@ -23,6 +23,7 @@ export function normalizeFloor(f: Floor): Floor {
   f.roofOpenings ??= [];
   f.dormers ??= [];
   f.obstacles ??= [];
+  f.annotations ??= [];
   return f;
 }
 
@@ -33,6 +34,7 @@ export function collectionOf(floor: Floor, coll: Collection): { id: string }[] {
   if (coll === 'roofOpenings') return (floor.roofOpenings ??= []);
   if (coll === 'dormers') return (floor.dormers ??= []);
   if (coll === 'obstacles') return (floor.obstacles ??= []);
+  if (coll === 'annotations') return (floor.annotations ??= []);
   return floor[coll];
 }
 

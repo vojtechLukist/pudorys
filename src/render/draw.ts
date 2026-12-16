@@ -13,6 +13,7 @@ import { fmtCm } from '../core/units';
 import { gridStep, toScreen, type Viewport } from './viewport';
 import { drawFurnitureSymbol, hasSymbol } from './furnitureSymbols';
 import { LIGHT_THEME, type PlanTheme } from './theme';
+import { drawNotes, type NoteDrawOpts } from './notes';
 
 const fmtM2 = (v: number) => v.toFixed(2).replace('.', ',') + ' m²';
 
@@ -45,6 +46,8 @@ export interface DrawOpts {
   furnitureDims?: { side: string; from: Pt; to: Pt; value: number; pos: Pt; label?: string }[];
   furnitureGuides?: { from: Pt; to: Pt }[];
   furnitureRot?: { id: string; rotation: number } | null;
+  /** poznámky (vrstvy, výběr, tažení, rozepsaný text); bez toho se nekreslí */
+  notes?: NoteDrawOpts;
   furnitureGhost?: { rotation?: number; catalogId: string | null; side?: 'L' | 'R'; w: number; d: number; shape?: 'rect' | 'circle'; x: number; y: number } | null;
 }
 
@@ -123,6 +126,7 @@ export function drawFloor(ctx: CanvasRenderingContext2D, w: number, h: number, f
   drawExtras(ctx, floor, v, o, t);
   drawRoofPlanes(ctx, floor, v, o, t);
   if (o.roofView !== false) drawAttic(ctx, floor, v, o, t);
+  if (o.notes) drawNotes(ctx, floor, v, t, o.notes);
 
   const sel = o.selection;
   if (sel) {

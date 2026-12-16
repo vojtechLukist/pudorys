@@ -11,10 +11,11 @@
   import ExportPanel from './ExportPanel.svelte';
   import PlannerLibrary from './PlannerLibrary.svelte';
   import FurniturePanel from './FurniturePanel.svelte';
+  import NotePanel from './NotePanel.svelte';
   import Icon from './Icon.svelte';
   import { AppState } from './store.svelte';
   import { zoomAt } from '../render/viewport';
-  import { OBSTACLE_NAMES, type WallType, type Justify } from '../core/model';
+  import { OBSTACLE_NAMES, ANNOTATION_NAMES, type WallType, type Justify, type AnnotationKind } from '../core/model';
   import type { AtticKind } from './store.svelte';
   import { exportJson, parseProject, saveFile } from './files';
   import { updater, APP_VERSION } from './update.svelte';
@@ -97,7 +98,7 @@
 
   const types: [WallType, string][] = [['exterior', 'Obvodová'], ['loadBearing', 'Nosná'], ['partition', 'Příčka'], ['drywall', 'SDK']];
   const justs: [Justify, string][] = [['inner', 'Vnitřní líc'], ['center', 'Osa'], ['outer', 'Vnější líc']];
-  const tools = [['select', 'Výběr', 'select'], ['wall', 'Zeď', 'wall'], ['window', 'Okno', 'window'], ['door', 'Dveře', 'door'], ['passage', 'Otvor', 'opening'], ['roof', 'Šikmina', 'roof'], ['attic', 'Okno, vikýř, překážka', 'attic']] as const;
+  const tools = [['select', 'Výběr', 'select'], ['wall', 'Zeď', 'wall'], ['window', 'Okno', 'window'], ['door', 'Dveře', 'door'], ['passage', 'Otvor', 'opening'], ['roof', 'Šikmina', 'roof'], ['attic', 'Okno, vikýř, překážka', 'attic'], ['note', 'Poznámka', 'text']] as const;
   const atticKinds: [AtticKind, string][] = [['roofWindow', 'Střešní okno'], ['dormer', 'Vikýř'], ...(Object.entries(OBSTACLE_NAMES) as [AtticKind, string][])];
 
   function key(k: string) {
@@ -116,7 +117,9 @@
   const showProps = $derived(plan && app.tool === 'select' && !app.dimEdit && !app.showClosure && !app.showExport);
   const issues = $derived(app.closureIssues.length);
   const hasWallMenu = $derived(app.rev >= 0 && app.selection?.kind === 'wall');
+  const hasNoteMenu = $derived(app.rev >= 0 && app.tool === 'note' && !!app.note.selectedId);
   const hasOpMenu = $derived(app.rev >= 0 && app.selection?.kind === 'opening');
+  const noteTypes = Object.entries(ANNOTATION_NAMES) as [AnnotationKind, string][];
   const menuPos = $derived(app.menu ? { x: Math.min(app.menu.x, window.innerWidth - 260), y: Math.min(app.menu.y, window.innerHeight - 220) } : null);
   void app.rev;
 </script>
@@ -143,6 +146,8 @@
     <div class="spacer"></div>
     {#if plan}
     <div class="bar panel">
+      <button class="btn icon ghost" class:active={app.showNotes} aria-label="Poznámky" aria-pressed={app.showNotes} onclick={() => (app.showNotes = !app.showNotes)}><Icon name="text" /></button>
+      <button class="btn icon ghost" class:active={app.showWork} aria-label="Pracovní poznámky" aria-pressed={app.showWork} onclick={() => (app.showWork = !app.showWork)}><Icon name="file" /></button>
       <button class="btn icon ghost" class:active={app.showDims} aria-label="Kóty" aria-pressed={app.showDims} onclick={() => (app.showDims = !app.showDims)}><Icon name="layers" /></button>
       <button class="btn ghost" class:active={app.wizard.on} aria-pressed={app.wizard.on} onclick={() => (app.wizard.on ? app.exitWizard() : app.startWizard())}>
         <Icon name="ruler" />{#if app.wizard.on || app.wizardProgress.done > 0}<span class="num">{app.wizardProgress.done}/{app.wizardProgress.total}</span>{:else}Rozměry{/if}
@@ -210,6 +215,7 @@
       {#if app.atticNote}<div class="notice err"><Icon name="alert" size={20} /><span>{app.atticNote}</span></div>{/if}
     </aside>
   {/if}
+  {#if plan && app.tool === 'note' && !app.dimEdit && !app.showClosure && !app.showExport}<NotePanel {app} />{/if}
   {#if showProps}<WallPanel {app} /><RoomPanel {app} /><OpeningPanel {app} /><RoofPanel {app} /><AtticPanel {app} />{/if}
   {#if plan}<ClosurePanel {app} /><ExportPanel {app} />{:else}<PlannerLibrary {app} /><FurniturePanel {app} />{/if}
 
@@ -284,10 +290,16 @@
     <div class="toast-pos"><div class="toast {toast.kind}" role="status"><Icon name={toast.kind === 'ok' ? 'check' : 'alert'} size={22} /><span>{toast.text}</span></div></div>
   {/if}
 
-  {#if plan && app.menu && menuPos && (hasWallMenu || hasOpMenu)}
+  {#if plan && app.menu && menuPos && (hasWallMenu || hasOpMenu || hasNoteMenu)}
     <div class="menu-layer" role="presentation" onpointerdown={() => (app.menu = null)}>
       <div class="menu panel" role="menu" tabindex="-1" style="left:{menuPos.x}px;top:{menuPos.y}px" onpointerdown={(e) => e.stopPropagation()}>
-        {#if hasWallMenu}
+        {#if hasNoteMenu}
+          <button onclick={() => { app.menu = null; app.focusNoteText(); }}><span class="ic"><Icon name="pencil" size={22} /></span>Upravit text</button>
+          <button onclick={() => { app.duplicateNote(); app.menu = null; }}><span class="ic"><Icon name="layers" size={22} /></span>Duplikovat</button>
+          {#each noteTypes as [k, name]}<button onclick={() => { app.changeNoteType(k); app.menu = null; }}><span class="ic"><Icon name={app.note.selected?.kind === k ? 'check' : 'text'} size={22} /></span>{name}</button>{/each}
+          <hr />
+          <button class="danger" onclick={() => { app.deleteNote(); app.menu = null; }}><span class="ic"><Icon name="trash" size={22} /></span>Smazat poznámku</button>
+        {:else if hasWallMenu}
           <button onclick={() => { app.splitSelected(); app.menu = null; }}><span class="ic"><Icon name="split" size={22} /></span>Rozdělit uprostřed</button>
           <hr />
           <button class="danger" onclick={() => { app.deleteSelected(); app.menu = null; }}><span class="ic"><Icon name="trash" size={22} /></span>Smazat zeď</button>

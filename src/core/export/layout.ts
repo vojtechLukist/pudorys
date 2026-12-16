@@ -1,6 +1,7 @@
 import { computeWallGeometry } from '../geometry/walls';
 import type { Floor } from '../model/types';
 import type { Viewport } from '../../render/viewport';
+import { printedNotesBounds } from '../annotations/geometry';
 
 export type PaperName = 'A4' | 'A3';
 export type Denom = 50 | 100;
@@ -25,6 +26,8 @@ export function planBounds(floor: Floor): Bounds | null {
         : { minX: p.x, minY: p.y, maxX: p.x, maxY: p.y };
     }
   }
+  const n = printedNotesBounds(floor);
+  if (n) b = b ? { minX: Math.min(b.minX, n.minX), minY: Math.min(b.minY, n.minY), maxX: Math.max(b.maxX, n.maxX), maxY: Math.max(b.maxY, n.maxY) } : n;
   return b;
 }
 

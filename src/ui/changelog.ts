@@ -2,6 +2,12 @@
 export interface Release { v: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
+  { v: '0.5.0', date: '2026-12-16', items: [
+    'Nový nástroj „Poznámka“ (text do výkresu): nadpis, popisek, popisek s odkazem (šipka) a pracovní poznámka (žlutý lísteček, ve výchozím stavu se netiskne).',
+    'Text se píše na systémové klávesnici iPadu, i víceřádkový. Velikost písma je libovolná (v cm) s předvolbami S / M / L, jde tučně a otáčet po 90° i 15°.',
+    'Poznámka pustěná na zeď, otvor nebo pojmenovanou místnost se ukotví a jede s ní. Dlouhý stisk otevře menu (upravit, duplikovat, typ, smazat).',
+    'Vrstvy Poznámky a Pracovní poznámky v horní liště. V PDF jsou tištěné poznámky, nadpis je i v razítku; pracovní poznámky jdou zapnout v exportu.',
+  ] },
   { v: '0.4.0', date: '2026-12-16', items: [
     'Nový nástroj „Okno, vikýř, překážka“: střešní okno a vikýř se vloží na šikminu pod prstem, sloupek, vaznice, kleština a komín kamkoli.',
     'Vikýř vyřízne šikminu a uvnitř platí jeho strop; výšky, vrstevnice a plochy to zohledňují.',

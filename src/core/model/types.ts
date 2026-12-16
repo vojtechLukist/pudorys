@@ -170,6 +170,36 @@ export const OBSTACLE_PRESETS: Record<ObstacleKind, { w: number; d: number; h: n
   chimney: { w: 500, d: 500, h: null },
 };
 
+/**
+ * Poznámka ve výkresu (text). `size` = výška písma ve skutečném měřítku v mm (zadává se v cm, libovolně).
+ * x, y = střed textového rámečku. U `callout` platí `anchor` pro konec šipky (`leaderTo`), jinak pro celou poznámku;
+ * `anchor.offset` je posun od referenčního bodu prvku (střed zdi / otvoru, těžiště místnosti), takže poznámka jede s ním.
+ */
+export type AnnotationKind = 'title' | 'label' | 'callout' | 'workNote';
+export interface Annotation {
+  id: string;
+  kind: AnnotationKind;
+  text: string;
+  x: number; y: number;
+  rotation: number;
+  size: number;
+  bold: boolean;
+  anchor: { type: 'wall' | 'room' | 'opening'; id: string; offset: { x: number; y: number } } | null;
+  leaderTo: { x: number; y: number } | null;
+  /** rezervováno (nadpis svázaný s názvem patra); nadpisy jsou teď volný text, vždy false */
+  linkedToFloorName: boolean;
+  print: boolean;
+}
+export const ANNOTATION_NAMES: Record<AnnotationKind, string> = { title: 'Nadpis', label: 'Popisek', callout: 'Popisek s odkazem', workNote: 'Pracovní poznámka' };
+/** Předvolby výšky písma v mm (S / M / L); libovolnou hodnotu lze zadat. */
+export const NOTE_SIZES = { S: 120, M: 200, L: 350 } as const;
+export const NOTE_DEFAULTS: Record<AnnotationKind, { text: string; size: number; bold: boolean; print: boolean }> = {
+  title: { text: 'NADPIS', size: 400, bold: true, print: true },
+  label: { text: 'Popisek', size: NOTE_SIZES.M, bold: false, print: true },
+  callout: { text: 'Popisek', size: NOTE_SIZES.M, bold: false, print: true },
+  workNote: { text: 'Poznámka', size: NOTE_SIZES.M, bold: false, print: false },
+};
+
 export const DEFAULT_HEIGHT_CONTOURS = [1200, 1500, 2200];
 
 export interface Floor {
@@ -186,6 +216,8 @@ export interface Floor {
   roofOpenings?: RoofOpening[];
   dormers?: Dormer[];
   obstacles?: Obstacle[];
+  /** poznámky ve výkresu; chybí = žádné */
+  annotations?: Annotation[];
   /** výšky vrstevnic v mm; chybí = DEFAULT_HEIGHT_CONTOURS */
   heightContours?: number[];
   nodes: PNode[];
@@ -205,7 +237,7 @@ export interface Project {
 }
 
 /** Kolekce patra, nad kterými pracuje historie. Vrstvy leží v `floor.layers`. */
-export type Collection = 'nodes' | 'walls' | 'dimensions' | 'openings' | 'rooms' | 'furniture' | 'roofPlanes' | 'roofOpenings' | 'dormers' | 'obstacles';
+export type Collection = 'nodes' | 'walls' | 'dimensions' | 'openings' | 'rooms' | 'furniture' | 'roofPlanes' | 'roofOpenings' | 'dormers' | 'obstacles' | 'annotations';
 
 export const WALL_PRESETS: Record<WallType, { thickness: number }> = {
   exterior: { thickness: 400 },
