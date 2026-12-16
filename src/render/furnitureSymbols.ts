@@ -41,8 +41,9 @@ function line(p: Pen, path: () => void, o: { fill?: boolean; dash?: number[]; lw
   if (o.fill) { c.fillStyle = t.hatch.replace(/[\d.]+\)$/, '0.10)'); c.fill(); }
   c.lineWidth = (o.lw ?? 1) / k; c.strokeStyle = o.strong ? t.ink : t.hair; c.setLineDash((o.dash ?? []).map((v) => v / k)); c.stroke(); c.setLineDash([]);
 }
-const circ = (c: Ctx, x: number, y: number, r: number) => { c.moveTo(x + r, y); c.arc(x, y, r, 0, Math.PI * 2); };
-const ell = (c: Ctx, x: number, y: number, rx: number, ry: number) => { c.moveTo(x + rx, y); c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); };
+// poloměry se ořezávají na ≥ 0: u malých rozměrů by záporný poloměr vyvolal výjimku a přerušil vykreslení celého plánu
+const circ = (c: Ctx, x: number, y: number, r: number) => { const q = Math.max(0, r); c.moveTo(x + q, y); c.arc(x, y, q, 0, Math.PI * 2); };
+const ell = (c: Ctx, x: number, y: number, rx: number, ry: number) => { const a = Math.max(0, rx), b = Math.max(0, ry); c.moveTo(x + a, y); c.ellipse(x, y, a, b, 0, 0, Math.PI * 2); };
 const seg = (c: Ctx, x1: number, y1: number, x2: number, y2: number) => { c.moveTo(x1, y1); c.lineTo(x2, y2); };
 
 /** Židle: čtverec se zesíleným opěradlem na straně `back` (úhel ve stupních, 0 = opěradlo nahoře). */
@@ -239,10 +240,12 @@ function sink(p: Pen, wide: boolean): void {
 /** Vykreslí značku. Volající má plátno posunuté do středu položky a otočené; `k` = px na mm. */
 export function drawFurnitureSymbol(ctx: Ctx, item: SymbolItem, t: PlanTheme, k: number): void {
   const sym = item.catalogId ? SYMBOLS[kindOf(item.catalogId)] : undefined;
-  ctx.save(); ctx.scale(k, k); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  const pen: Pen = { c: ctx, t, k, w: item.w, d: item.d, item };
-  if (sym) sym(pen);
-  else if (item.shape === 'circle') solid(pen, () => circ(ctx, 0, 0, item.w / 2));
-  else solid(pen, () => rr(ctx, -item.w / 2, -item.d / 2, item.w, item.d, 6));
-  ctx.restore();
+  ctx.save();
+  try {
+    ctx.scale(k, k); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    const pen: Pen = { c: ctx, t, k, w: item.w, d: item.d, item };
+    if (sym) sym(pen);
+    else if (item.shape === 'circle') solid(pen, () => circ(ctx, 0, 0, item.w / 2));
+    else solid(pen, () => rr(ctx, -item.w / 2, -item.d / 2, item.w, item.d, 6));
+  } catch { /* vadná značka nesmí shodit celý plán */ } finally { ctx.restore(); }
 }

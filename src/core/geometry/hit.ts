@@ -12,7 +12,11 @@ export type Hit = { kind: 'node' | 'wall' | 'dim' | 'room' | 'opening'; id: stri
  * `tol` odpovídá 14 px na obrazovce (z něj se odvodí velikost pixelu pro kóty).
  */
 export function hitTest(floor: Floor, p: Pt, tol: number): Hit | null {
-  const dimWall = hitDimension(floor, p, tol / 14);
+  // Klepnutí do těla zdi vybírá zeď. Kóta (popisek délky) ji přebije jen při přesném zásahu popisku (16 px);
+  // široký dosah (34 px) platí jen mimo zeď, jinak by blízký popisek přebil zeď a otevřela by se klávesnice.
+  const g0 = computeWallGeometry(floor);
+  const inWall = [...g0.polygons.values()].some((poly) => pointInPolygon(p, poly));
+  const dimWall = hitDimension(floor, p, tol / 14, inWall ? 16 : 34);
   if (dimWall) return { kind: 'dim', id: dimWall };
   let bestNode: { id: string; d: number } | null = null;
   for (const n of floor.nodes) {
