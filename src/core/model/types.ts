@@ -96,11 +96,45 @@ export interface FloorLayers {
   furniture: Furniture[];
 }
 
+/** Způsob, jakým se sklon roviny zjistil v terénu (viz PODKROVI.md §3). Původní hodnoty se neztrácejí. */
+export type RoofMeasure =
+  /** výška stropu + vodorovná vzdálenost od paty k místu, kde šikmina přechází v rovný strop */
+  | { method: 'ceilingRun'; values: { ceiling: number; run: number } }
+  /** délka šikminy po povrchu od paty ke stropu + výška stropu */
+  | { method: 'slopeLength'; values: { slopeLength: number; ceiling: number } }
+  /** dvě výšky ke šikmině (svisle), každá se vzdáleností od paty (kolmo od paty dovnitř) */
+  | { method: 'twoHeights'; values: { h1: number; d1: number; h2: number; d2: number } };
+
+/**
+ * Střešní rovina. `eave` je čára paty (zlom u nadezdívky); rovina od ní stoupá na stranu `direction`:
+ * +1 = vpravo při pohledu z a do b (na obrazovce s y dolů), −1 = vlevo.
+ * `boundary` (volitelný polygon) omezuje, kde rovina platí; null = celá polorovina.
+ */
+export interface RoofPlane {
+  id: string;
+  eave: { a: { x: number; y: number }; b: { x: number; y: number } };
+  eaveHeight: Measured;
+  pitchDeg: Measured;
+  direction: 1 | -1;
+  boundary: { x: number; y: number }[] | null;
+  measure: RoofMeasure | null;
+}
+
+export const DEFAULT_HEIGHT_CONTOURS = [1200, 1500, 2200];
+
 export interface Floor {
   id: string;
   name: string;
   elevation: number;
   ceilingHeight: number;
+  /** rovný strop jen v této části patra (polygon); null/chybí = v celém patře */
+  ceilingArea?: { x: number; y: number }[] | null;
+  /** přiznané podkroví do špičky: rovný strop se nepoužije, platí jen střešní roviny */
+  noFlatCeiling?: boolean;
+  /** střešní roviny (podkroví); bez nich se patro chová jako dosud */
+  roofPlanes?: RoofPlane[];
+  /** výšky vrstevnic v mm; chybí = DEFAULT_HEIGHT_CONTOURS */
+  heightContours?: number[];
   nodes: PNode[];
   walls: Wall[];
   dimensions: Dimension[];
@@ -118,7 +152,7 @@ export interface Project {
 }
 
 /** Kolekce patra, nad kterými pracuje historie. Vrstvy leží v `floor.layers`. */
-export type Collection = 'nodes' | 'walls' | 'dimensions' | 'openings' | 'rooms' | 'furniture';
+export type Collection = 'nodes' | 'walls' | 'dimensions' | 'openings' | 'rooms' | 'furniture' | 'roofPlanes';
 
 export const WALL_PRESETS: Record<WallType, { thickness: number }> = {
   exterior: { thickness: 400 },

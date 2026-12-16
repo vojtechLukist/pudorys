@@ -3,3 +3,4 @@ export * from './project';
 export * from './history';
 export * from './commands';
 export * from './furniture';
+export * from './roof';

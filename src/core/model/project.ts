@@ -13,18 +13,21 @@ export function createProject(name: string, created = new Date().toISOString().s
   };
 }
 
-const PREFIX: Record<Collection, string> = { nodes: 'n', walls: 'w', dimensions: 'd', openings: 'o', rooms: 'r', furniture: 'fu' };
+const PREFIX: Record<Collection, string> = { nodes: 'n', walls: 'w', dimensions: 'd', openings: 'o', rooms: 'r', furniture: 'fu', roofPlanes: 'rp' };
 
 /** Doplní vrstvy, které starší soubor nemá (např. nábytek). Vrací stejný objekt. */
 export function normalizeFloor(f: Floor): Floor {
   const l = ((f as Partial<Floor>).layers ??= { furniture: [] }) as Partial<FloorLayers>;
   l.furniture ??= [];
+  f.roofPlanes ??= [];
   return f;
 }
 
 /** Pole kolekce uvnitř patra (vrstvy leží v `floor.layers`). */
 export function collectionOf(floor: Floor, coll: Collection): { id: string }[] {
-  return (coll === 'furniture' ? floor.layers.furniture : floor[coll]) as { id: string }[];
+  if (coll === 'furniture') return floor.layers.furniture;
+  if (coll === 'roofPlanes') return (floor.roofPlanes ??= []);
+  return floor[coll];
 }
 
 /** Nejbližší volné id (n1, n2, …). Deterministické, bez globálního čítače. */

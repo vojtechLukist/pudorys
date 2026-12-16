@@ -7,3 +7,4 @@ export * from './snap';
 export * from './hit';
 export * from './dims';
 export * from './openings';
+export * from './roof';
