@@ -1,7 +1,9 @@
 import { wallLength, type Hit } from '../core/geometry/hit';
 import { namedRoomAt } from '../core/geometry/rooms';
 import type { OpeningField } from '../core/geometry/dims';
-import { computeOpenings, swingsIntoRoom } from '../core/geometry/openings';
+import { computeOpenings, nearestWall, swingsIntoRoom } from '../core/geometry/openings';
+import { measureMismatch, pitchFromMeasure, roofFromWall } from '../core/geometry/roof';
+import { addRoofPlaneCommand, patchRoofPlaneCommand, removeRoofPlaneCommand, setFloorCommand, type RoofMeasure } from '../core/model';
 import { OpeningTool } from '../tools/openingTool';
 import { parseCm, typeCm } from '../core/units';
 import { buildWizardItems, wizardProgress, type WizardItem } from '../core/solver/wizard';
@@ -19,7 +21,7 @@ import { WallTool } from '../tools/wallTool';
 
 const syncedFloor = (f: Floor): Floor => { normalizeFloor(f); syncFurniturePoses(f); return f; };
 
-export type ToolName = 'select' | 'wall' | 'window' | 'door' | 'passage';
+export type ToolName = 'select' | 'wall' | 'window' | 'door' | 'passage' | 'roof';
 const OPENING_TOOLS: Record<string, OpeningKind> = { window: 'window', door: 'door', passage: 'passage' };
 const KEY = 'pudorys.floor.v1';
 
@@ -44,7 +46,7 @@ export class AppState {
   /** vlastní šablony nábytku (uložené mimo projekt) */
   templates = $state<Armed[]>((() => { try { return JSON.parse(localStorage.getItem('pudorys.furnTemplates') ?? '[]') as Armed[]; } catch { return []; } })());
   /** Právě přepisovaná kóta délky zdi + napsané číslice. */
-  dimEdit = $state<{ wallId?: string; opening?: { id: string; field: OpeningField }; diag?: { a: string; b: string }; thick?: string; move: MoveEnd; typed: string } | null>(null);
+  dimEdit = $state<{ roofEave?: string; wallId?: string; opening?: { id: string; field: OpeningField }; diag?: { a: string; b: string }; thick?: string; move: MoveEnd; typed: string } | null>(null);
   /** Průvodce rozměry: zapnutý, index položky v seznamu, přeskočené klíče. */
   wizard = $state<{ on: boolean; index: number; skipped: string[] }>({ on: false, index: 0, skipped: [] });
   /** Průvodce právě prošel všechno (zobrazí se hláška). */
@@ -179,6 +181,52 @@ export class AppState {
     }
     this.touch();
   }
+  // ------------------------------------------------------------ podkroví (šikminy)
+
+  /** Vybraná šikmina (kopie) + nesoulad měření v mm. */
+  get selectedRoof() {
+    const s = this.selection;
+    const p = s?.kind === 'roof' ? this.floor.roofPlanes?.find((x) => x.id === s.id) : undefined;
+    return p ? { ...structuredClone(p), mismatch: measureMismatch(p) } : null;
+  }
+  /** Nástroj Šikmina: klepnutí na zeď na ní založí střešní rovinu (výchozí hodnoty = odhad) a vybere ji. */
+  roofTap(at: { x: number; y: number }): void {
+    const hit = nearestWall(this.floor, at, this.view.scale > 0 ? 24 / this.view.scale : 300);
+    if (!hit) return;
+    const plane = roofFromWall(this.floor, hit.wallId);
+    if (!plane) return;
+    this.history.execute(addRoofPlaneCommand(this.floor, plane));
+    const id = this.floor.roofPlanes!.at(-1)!.id;
+    this.tool = 'select'; this.select.selection = { kind: 'roof', id }; this.changed();
+  }
+  setRoofEave(mm: number): void {
+    const p = this.selectedRoof; if (!p || !(mm >= 0 && mm <= 6000)) return;
+    this.history.execute(patchRoofPlaneCommand(this.floor, p.id, { eaveHeight: { value: Math.round(mm), status: 'measured' } })); this.changed();
+  }
+  /** Uloží měření a dopočítá sklon (status derived). false = hodnoty nedávají smysl. */
+  setRoofMeasure(m: RoofMeasure): boolean {
+    const p = this.selectedRoof; if (!p) return false;
+    const res = pitchFromMeasure(p.eaveHeight.value, m);
+    if (!res) return false;
+    const after: Parameters<typeof patchRoofPlaneCommand>[2] = { measure: m, pitchDeg: { value: res.pitchDeg, status: 'derived' } };
+    if (res.eaveHeight !== undefined && p.eaveHeight.status !== 'measured') after.eaveHeight = { value: res.eaveHeight, status: 'derived' };
+    this.history.execute(patchRoofPlaneCommand(this.floor, p.id, after)); this.changed();
+    const cur = this.wizardCurrent;
+    if (cur?.type === 'roofPitch' && cur.roofId === p.id) this.wizardAdvance();
+    return true;
+  }
+  flipRoof(): void {
+    const p = this.selectedRoof; if (!p) return;
+    this.history.execute(patchRoofPlaneCommand(this.floor, p.id, { direction: p.direction === 1 ? -1 : 1 })); this.changed();
+  }
+  deleteRoof(): void {
+    const p = this.selectedRoof; if (!p) return;
+    this.history.execute(removeRoofPlaneCommand(this.floor, p.id)); this.select.selection = null; this.dimEdit = null; this.changed();
+  }
+  setCeiling(p: { ceilingHeight?: number; noFlatCeiling?: boolean }): void {
+    this.history.execute(setFloorCommand(this.floor, p.noFlatCeiling === false ? { ...p, noFlatCeiling: undefined } : p)); this.changed();
+  }
+  openRoofEave(id: string): void { this.dimEdit = { roofEave: id, move: 'b', typed: '' }; this.touch(); }
   get isOpeningTool(): boolean { return this.tool in OPENING_TOOLS; }
   get selectedOpening() {
     const s = this.selection;
@@ -251,6 +299,7 @@ export class AppState {
       const o = this.floor.openings.find((x) => x.id === d.opening!.id);
       return (o ? OPENING_NAMES[o.kind] + ' ' + o.id : 'Otvor') + ' – ' + { offA: 'od rohu A', width: 'šířka', offB: 'od rohu B' }[d.opening.field] + ': napište cm';
     }
+    if (d.roofEave) return 'Šikmina ' + d.roofEave + ' – výška nadezdívky od podlahy: napište cm';
     if (d.diag) return 'Úhlopříčka ' + d.diag.a + '–' + d.diag.b + ': napište cm';
     if (d.thick) return 'Zeď ' + d.thick + ' – tloušťka: napište cm';
     return 'Zeď ' + d.wallId + ': napište délku v cm';
@@ -281,6 +330,13 @@ export class AppState {
       if (this.wizard.on) { this.wizardAdvance(); return; }
       if (field === 'offA') this.nextDim(); else this.dimEdit = null; // od A → šířka → hotovo
       this.touch();
+      return;
+    }
+    if (d.roofEave) {
+      if (!(v >= 0)) return;
+      this.select.selection = { kind: 'roof', id: d.roofEave };
+      this.setRoofEave(v);
+      if (this.wizard.on) this.wizardAdvance(); else this.dimEdit = null;
       return;
     }
     if (d.diag) {
@@ -337,11 +393,13 @@ export class AppState {
     if (it.type === 'wall' && it.wallId) { this.select.selection = { kind: 'wall', id: it.wallId }; this.dimEdit = { wallId: it.wallId, move, typed: '' }; }
     else if (it.type === 'thickness' && it.wallId) { this.select.selection = { kind: 'wall', id: it.wallId }; this.dimEdit = { thick: it.wallId, move, typed: '' }; }
     else if (it.type === 'diag' && it.a && it.b) { this.select.selection = null; this.dimEdit = { diag: { a: it.a, b: it.b }, move, typed: '' }; }
+    else if (it.type === 'roofEave' && it.roofId) { this.select.selection = { kind: 'roof', id: it.roofId }; this.dimEdit = { roofEave: it.roofId, move, typed: '' }; }
+    else if (it.type === 'roofPitch' && it.roofId) { this.select.selection = { kind: 'roof', id: it.roofId }; this.dimEdit = null; }
     else if (it.openingId) { this.select.selection = { kind: 'opening', id: it.openingId }; this.dimEdit = { opening: { id: it.openingId, field: it.type === 'offset' ? 'offA' : 'width' }, move, typed: '' }; }
     this.touch();
   }
   /** Další nezměřená, nepřeskočená položka za aktuální (dokola); po poslední skončí. */
-  private wizardAdvance(): void {
+  wizardAdvance(): void {
     const items = this.wizardItems, n = items.length;
     for (let k = 1; k <= n; k++) {
       const i = (this.wizard.index + k) % n;
@@ -377,6 +435,7 @@ export class AppState {
   /** Přeměřit: otevře kótu, která nesoulad způsobila. */
   remeasureIssue(i: ClosureIssue): void {
     this.wizard.on = false; this.tool = 'select'; this.showClosure = false;
+    if (i.roofId) { this.select.selection = { kind: 'roof', id: i.roofId }; this.touch(); return; }
     const d = i.dimId ? this.floor.dimensions.find((x) => x.id === i.dimId) : undefined;
     if (d?.kind === 'diagonal') { this.openDiag(d.refs[0]!, d.refs[1]!); return; }
     const wall = d?.refs[0] ?? i.wallIds?.[0] ?? i.wallId;

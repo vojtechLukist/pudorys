@@ -1,3 +1,4 @@
+import { measureMismatch } from '../geometry/roof';
 import { computeWallGeometry } from '../geometry/walls';
 import { dimensionActual } from '../model/commands';
 import type { Floor } from '../model/types';
@@ -5,7 +6,7 @@ import { fmtCm } from '../units';
 
 export interface ClosureIssue {
   id: string;
-  kind: 'dim' | 'angle' | 'closure';
+  kind: 'dim' | 'angle' | 'closure' | 'roof';
   message: string;
   /** odchylka v mm (kóta) */
   mm?: number;
@@ -14,6 +15,8 @@ export interface ClosureIssue {
   dimId?: string;
   nodeId?: string;
   wallId?: string;
+  /** šikmina, jejíž měření nesedí */
+  roofId?: string;
   /** zdi smyčky (u uzávěru) */
   wallIds?: string[];
   /** návrh, jak nesoulad rozpustit: nové hodnoty kót */
@@ -21,6 +24,7 @@ export interface ClosureIssue {
 }
 
 const DIM_TOL_MM = 2;     // zaokrouhlení souřadnic na mm dává do ~1,4 mm samo
+const ROOF_TOL_MM = 5;
 const ANGLE_TOL_DEG = 0.25;
 const fmt = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',');
 const signed = (v: number) => (v > 0 ? '+' : '') + v;
@@ -44,6 +48,10 @@ export function checkClosure(floor: Floor): ClosureIssue[] {
       fix: [{ dimId: d.id, value: actual }],
       message: `${what}: naměřeno ${fmtCm(d.value)}, ve výkresu vychází ${fmtCm(actual)} (${signed(diff / 10)} cm)`,
     });
+  }
+  for (const p of floor.roofPlanes ?? []) {
+    const mm = measureMismatch(p);
+    if (mm !== null && mm > ROOF_TOL_MM) out.push({ id: 'roof:' + p.id, kind: 'roof', roofId: p.id, mm, message: `Šikmina ${p.id}: měření a sklon se liší o ${mm} mm` });
   }
   const g = computeWallGeometry(floor);
   out.push(...loopClosureIssues(floor, g));

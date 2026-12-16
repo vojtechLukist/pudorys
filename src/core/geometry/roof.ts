@@ -1,6 +1,8 @@
 // Podkroví (PODKROVI.md §8): světlá výška, vrstevnice, plochy pásem, horní hrana zdi, výpočet sklonu.
 // Vše se dopočítává z `floor.roofPlanes` a nikdy se neukládá. Bez rovin platí jen rovný strop.
 import { DEFAULT_HEIGHT_CONTOURS, type Floor, type RoofMeasure, type RoofPlane, type Wall } from '../model/types';
+import { detectRooms } from './rooms';
+import { computeWallGeometry } from './walls';
 import { dot, norm, perp, pointInPolygon, segmentIntersection, signedArea, sub, type Pt } from './vec';
 
 const EPS = 1e-6;
@@ -289,4 +291,53 @@ export function measureMismatch(p: RoofPlane): number | null {
   else if (m.method === 'slopeLength') diff = Math.abs(e + sn * m.values.slopeLength - m.values.ceiling);
   else diff = Math.max(Math.abs(e + tn * m.values.d1 - m.values.h1), Math.abs(e + tn * m.values.d2 - m.values.h2));
   return Math.round(diff);
+}
+
+// ───────────────────────── zadání šikminy ─────────────────────────
+
+/** Výchozí hodnoty nové šikminy (PODKROVI.md §3): nadezdívka 1000 mm, sklon 40°, obojí odhad. */
+export const ROOF_DEFAULTS = { eaveHeight: 1000, pitchDeg: 40 };
+
+/**
+ * Nová střešní rovina podél zdi: pata leží na líci zdi na straně místnosti, rovina stoupá do místnosti.
+ * Strana se pozná podle toho, na které straně zdi je místnost (jinak vpravo od směru zdi).
+ */
+export function roofFromWall(floor: Floor, wallId: string): Omit<RoofPlane, 'id'> | null {
+  const w = floor.walls.find((x) => x.id === wallId);
+  const na = w && floor.nodes.find((n) => n.id === w.a), nb = w && floor.nodes.find((n) => n.id === w.b);
+  if (!w || !na || !nb) return null;
+  const u = norm(sub(nb, na));
+  if (u.x === 0 && u.y === 0) return null;
+  const n = perp(u);
+  const mid = { x: (na.x + nb.x) / 2, y: (na.y + nb.y) / 2 };
+  const d = w.thickness.value / 2 + 150;
+  const rooms = detectRooms(floor);
+  const inRoom = (p: Pt) => rooms.some((r) => pointInPolygon(p, r.polygon));
+  const direction: 1 | -1 = !inRoom({ x: mid.x + n.x * d, y: mid.y + n.y * d }) && inRoom({ x: mid.x - n.x * d, y: mid.y - n.y * d }) ? -1 : 1;
+  const nu = { x: n.x * direction, y: n.y * direction };
+  const poly = computeWallGeometry(floor).polygons.get(wallId);
+  const shift = poly ? Math.max(0, ...poly.map((q) => dot(nu, sub(q, na)))) : 0;
+  const mv = (p: Pt) => ({ x: Math.round(p.x + nu.x * shift), y: Math.round(p.y + nu.y * shift) });
+  return {
+    eave: { a: mv(na), b: mv(nb) },
+    eaveHeight: { value: ROOF_DEFAULTS.eaveHeight, status: 'estimated' },
+    pitchDeg: { value: ROOF_DEFAULTS.pitchDeg, status: 'estimated' },
+    direction, boundary: null, measure: null,
+  };
+}
+
+/** Značka roviny v půdorysu (klepnutím se rovina vybere): kousek od středu paty směrem do místnosti. */
+export function roofMarker(p: RoofPlane): Pt {
+  const nu = riseDir(p);
+  return { x: (p.eave.a.x + p.eave.b.x) / 2 + nu.x * 350, y: (p.eave.a.y + p.eave.b.y) / 2 + nu.y * 350 };
+}
+
+/** Rovina, jejíž značka leží v dosahu `tol` od bodu. */
+export function hitRoof(floor: Floor, at: Pt, tol: number): string | null {
+  let best: { id: string; d: number } | null = null;
+  for (const p of floor.roofPlanes ?? []) {
+    const m = roofMarker(p), d = Math.hypot(m.x - at.x, m.y - at.y);
+    if (d <= tol * 1.4 && (!best || d < best.d)) best = { id: p.id, d };
+  }
+  return best?.id ?? null;
 }

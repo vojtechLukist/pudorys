@@ -2,6 +2,13 @@
 export interface Release { v: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
+  { v: '0.2.0', date: '2026-12-16', items: [
+    'Podkroví: nový nástroj Šikmina. Klepněte na zeď, kde začíná šikmina; rovina dostane odhad (nadezdívka 100 cm, sklon 40°) a stoupá do místnosti.',
+    'Sklon se dopočítá ze tří způsobů měření: výška stropu + vzdálenost, délka šikminy, nebo dvě výšky. Když čísla nesedí, ukáže se nesoulad v mm (i v Kontrole).',
+    'Průvodce rozměry se ptá i na výšku nadezdívky a sklon každé šikminy.',
+    'Podkroví do špičky: přepínač „bez rovného stropu“ v panelu šikminy.',
+    'Vrstevnice výšek, plochy podle výšky a řez přijdou v dalších verzích.',
+  ] },
   { v: '0.1.1', date: '2026-12-16', items: [
     'Planner: nábytek se po zadání rozměru už nesmaže (klávesnice se zavírala dřív, než dokončil klik, a ten padl na tlačítko Smazat pod ní).',
     'Smazání položky se potvrzuje druhým klepnutím.',

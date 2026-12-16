@@ -4,6 +4,7 @@ const P: Record<string, string> = {
   wall: '<path d="M3 8h18v8H3z"/><path d="M9 8v8M15 8v8"/>',
   window: '<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M12 5v14M4 12h16"/>',
   door: '<path d="M3 17h4M17 17h4"/><path d="M7 17V6l10 11"/><path d="M7 6a11 11 0 0 1 10 11"/>',
+  roof: '<path d="M3 19l9-13 9 13"/><path d="M8 19l4-6.5"/>',
   opening: '<path d="M3 12h3M18 12h3"/><path d="M6 8v8M18 8v8"/><path d="M9 12h6" stroke-dasharray="1.5 2.5"/>',
   dimension: '<path d="M3 17h18"/><path d="M3 13v8M21 13v8"/><path d="M8 11l-2 2M18 11l-2 2" transform="translate(0 0)"/><path d="M9 8h6"/>',
   room: '<path d="M4 4h16v16H4z" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="1.5"/>',

@@ -62,7 +62,7 @@ export class SelectTool {
     this.drag = null;
     const sel = this.selection;
     if (this.openingDimHit) { return; }
-    if (!sel || sel.kind === 'room' || this.dimHit) return;
+    if (!sel || sel.kind === 'room' || sel.kind === 'roof' || this.dimHit) return;
     const pos = new Map(floor.nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
     if (sel.kind === 'opening') {
       const o = floor.openings.find((x) => x.id === sel.id)!;
@@ -175,6 +175,7 @@ export class SelectTool {
     const ok = s.kind === 'node' ? f.nodes.some((n) => n.id === s.id)
       : s.kind === 'room' ? !!s.at && !!roomAtPoint(f, s.at)
       : s.kind === 'opening' ? f.openings.some((o) => o.id === s.id)
+      : s.kind === 'roof' ? (f.roofPlanes ?? []).some((p) => p.id === s.id)
       : f.walls.some((w) => w.id === s.id);
     if (!ok) this.selection = null;
     return this.selection;

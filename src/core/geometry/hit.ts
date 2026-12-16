@@ -1,11 +1,12 @@
 import type { Floor } from '../model/types';
 import { hitDimension } from './dims';
 import { hitOpening } from './openings';
+import { hitRoof } from './roof';
 import { roomAtPoint } from './rooms';
 import { computeWallGeometry } from './walls';
 import { dist, distToSegment, pointInPolygon, type Pt } from './vec';
 
-export type Hit = { kind: 'node' | 'wall' | 'dim' | 'room' | 'opening'; id: string; /** u místnosti: bod klepnutí */ at?: Pt };
+export type Hit = { kind: 'node' | 'wall' | 'dim' | 'room' | 'opening' | 'roof'; id: string; /** u místnosti: bod klepnutí */ at?: Pt };
 
 /**
  * Co je pod bodem: kóta, uzel, zeď (uvnitř polygonu nebo v dosahu `tol` od obrysu), nakonec místnost.
@@ -27,6 +28,8 @@ export function hitTest(floor: Floor, p: Pt, tol: number): Hit | null {
 
   const op = hitOpening(floor, p, tol);
   if (op) return { kind: 'opening', id: op };
+  const rf = hitRoof(floor, p, tol);
+  if (rf) return { kind: 'roof', id: rf };
   const g = computeWallGeometry(floor);
   let best: { id: string; d: number } | null = null;
   for (const [id, poly] of g.polygons) {

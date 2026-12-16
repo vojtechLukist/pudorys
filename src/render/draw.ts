@@ -4,6 +4,7 @@ import type { OpeningPreview } from '../tools/openingTool';
 import type { ClosureIssue } from '../core/solver/closure';
 import { namedRooms } from '../core/geometry/rooms';
 import { computeWallGeometry } from '../core/geometry/walls';
+import { roofMarker } from '../core/geometry/roof';
 import { centroid, type Pt } from '../core/geometry/vec';
 import type { Floor, Wall } from '../core/model/types';
 import type { Hit } from '../core/geometry/hit';
@@ -107,6 +108,7 @@ export function drawFloor(ctx: CanvasRenderingContext2D, w: number, h: number, f
 
   if (o.showDims !== false) drawDims(ctx, floor, v, o, t);
   drawExtras(ctx, floor, v, o, t);
+  drawRoofPlanes(ctx, floor, v, o, t);
 
   const sel = o.selection;
   if (sel) {
@@ -415,6 +417,29 @@ function drawOpenings(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport, 
 }
 
 /** Průvodce a kontrola: rozpracovaná úhlopříčka / tloušťka a značky nesouladů. */
+/** Šikminy: pata (tenká čára), šipka stoupání do místnosti a značka se sklonem a výškou paty. Odhad oranžově. */
+function drawRoofPlanes(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport, o: DrawOpts, t: PlanTheme): void {
+  for (const rp of floor.roofPlanes ?? []) {
+    const a = toScreen(v, rp.eave.a), b = toScreen(v, rp.eave.b), m = toScreen(v, roofMarker(rp));
+    const on = o.selection?.kind === 'roof' && o.selection.id === rp.id;
+    const est = rp.pitchDeg.status === 'estimated' || rp.eaveHeight.status === 'estimated';
+    const col = on ? t.select : est ? t.dimEstLine : t.dimLine;
+    ctx.lineWidth = on ? 2.5 : 1.25; ctx.strokeStyle = col; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    // šipka od středu paty ke značce
+    const c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(m.x, m.y); ctx.stroke();
+    const ang = Math.atan2(m.y - c.y, m.x - c.x);
+    ctx.beginPath(); ctx.moveTo(m.x, m.y);
+    ctx.lineTo(m.x - 8 * Math.cos(ang - 0.5), m.y - 8 * Math.sin(ang - 0.5)); ctx.moveTo(m.x, m.y);
+    ctx.lineTo(m.x - 8 * Math.cos(ang + 0.5), m.y - 8 * Math.sin(ang + 0.5)); ctx.stroke(); ctx.lineCap = 'butt';
+    const txt = (est ? '~' : '') + String(Math.round(rp.pitchDeg.value * 10) / 10).replace('.', ',') + '° · h ' + fmtCm(rp.eaveHeight.value);
+    const lx = m.x + 26 * Math.cos(ang), ly = m.y + 26 * Math.sin(ang);
+    if (on) accentPill(ctx, lx, ly, txt, t, 13);
+    else statePill(ctx, lx, ly, txt, t.paper, col, est ? t.dimEst : t.dim, t);
+  }
+}
+
 function drawExtras(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport, o: DrawOpts, t: PlanTheme): void {
   const S = (p: Pt) => toScreen(v, p);
   const de = o.dimEdit;

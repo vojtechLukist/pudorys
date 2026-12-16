@@ -8,7 +8,9 @@ import type { Collection, Floor } from './types';
 export type Op =
   | { t: 'add'; coll: Collection; item: { id: string }; index: number }
   | { t: 'remove'; coll: Collection; item: { id: string }; index: number }
-  | { t: 'patch'; coll: Collection; id: string; before: Record<string, unknown>; after: Record<string, unknown> };
+  | { t: 'patch'; coll: Collection; id: string; before: Record<string, unknown>; after: Record<string, unknown> }
+  /** úprava vlastností samotného patra (rovný strop, vrstevnice) */
+  | { t: 'floor'; before: Record<string, unknown>; after: Record<string, unknown> };
 
 export interface Command {
   label: string;
@@ -19,7 +21,14 @@ function list(floor: Floor, coll: Collection): { id: string }[] {
   return collectionOf(floor, coll);
 }
 
+/** Hodnota `undefined` vlastnost patra odstraní (volitelná pole). */
+function setFloor(floor: Floor, v: Record<string, unknown>): void {
+  const f = floor as unknown as Record<string, unknown>;
+  for (const [k, x] of Object.entries(structuredClone(v))) { if (x === undefined) delete f[k]; else f[k] = x; }
+}
+
 function apply(floor: Floor, op: Op): void {
+  if (op.t === 'floor') { setFloor(floor, op.after); return; }
   const l = list(floor, op.coll);
   if (op.t === 'add') l.splice(op.index, 0, structuredClone(op.item));
   else if (op.t === 'remove') l.splice(l.findIndex((i) => i.id === op.item.id), 1);
@@ -27,6 +36,7 @@ function apply(floor: Floor, op: Op): void {
 }
 
 function revert(floor: Floor, op: Op): void {
+  if (op.t === 'floor') { setFloor(floor, op.before); return; }
   const l = list(floor, op.coll);
   if (op.t === 'add') l.splice(l.findIndex((i) => i.id === op.item.id), 1);
   else if (op.t === 'remove') l.splice(op.index, 0, structuredClone(op.item));

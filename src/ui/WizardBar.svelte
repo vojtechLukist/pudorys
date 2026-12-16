@@ -25,7 +25,11 @@
         {:else}<div class="hint" style="padding:8px">Vše je změřeno.</div>{/each}
       </div>
     {/if}
+    {#if cur?.type === 'roofPitch'}
+      <div class="hint">Vyberte způsob měření v panelu a dopočítejte sklon.</div>
+    {/if}
     <div class="wz-actions">
+      {#if cur?.type === 'roofPitch'}<button class="btn" onclick={() => app.wizardPrev()}>Zpět</button><button class="btn" onclick={() => app.wizardSkip()}>Přeskočit</button>{/if}
       <button class="btn" onclick={() => (list = !list)}>Chybí ({missing.length})</button>
     </div>
   </section>

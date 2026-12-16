@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { History, addRoofPlaneCommand, createFloor, normalizeFloor, patchRoofPlaneCommand, removeRoofPlaneCommand, type Floor, type RoofPlane, type Wall } from '../model';
-import { areaBelow, areaByBand, contourSegments, heightAt, measureMismatch, pitchFromMeasure, planeHeightAt, wallTopProfile } from './roof';
+import { History, addRoofPlaneCommand, createFloor, drawWallCommand, setFloorCommand, normalizeFloor, patchRoofPlaneCommand, removeRoofPlaneCommand, type Floor, type RoofPlane, type Wall } from '../model';
+import { buildWizardItems } from '../solver/wizard';
+import { checkClosure } from '../solver/closure';
+import { detectRooms } from './rooms';
+import { areaBelow, areaByBand, contourSegments, distFromEave, heightAt, hitRoof, roofFromWall, roofMarker, measureMismatch, pitchFromMeasure, planeHeightAt, wallTopProfile } from './roof';
 import type { Pt } from './vec';
 
 // Místnost 6000 × 5000, osa y dolů. Rovina 45° (tan = 1), pata ve výšce 1000.
@@ -212,5 +215,68 @@ describe('příkazy (undo/redo)', () => {
   it('přežije JSON', () => {
     const back = normalizeFloor(JSON.parse(JSON.stringify(floorWith([north()], { noFlatCeiling: true }))) as Floor);
     expect(heightAt(back, { x: 3000, y: 500 })).toBeCloseTo(1500, 6);
+  });
+});
+
+describe('zadání šikminy ze zdi', () => {
+  const room = (): History => {
+    const h = new History(createFloor());
+    const pts = [{ x: 0, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: 5000 }, { x: 0, y: 5000 }];
+    for (let i = 0; i < 4; i++) h.execute(drawWallCommand(h.floor, pts[i]!, pts[(i + 1) % 4]!, { type: 'exterior', thickness: 300, justify: 'inner' }));
+    return h;
+  };
+  it('pata leží na vnitřním líci zdi a rovina stoupá do místnosti (obě směry kreslení)', () => {
+    const h = room();
+    for (const w of h.floor.walls) {
+      const rp = roofFromWall(h.floor, w.id)!;
+      expect(rp.eaveHeight).toEqual({ value: 1000, status: 'estimated' });
+      expect(rp.pitchDeg).toEqual({ value: 40, status: 'estimated' });
+      const c = { x: 3000, y: 2500 };
+      const plane = { ...rp, id: 'x' } as RoofPlane;
+      expect(distFromEave(plane, c)).toBeGreaterThan(0); // střed místnosti je na straně stoupání
+      expect(planeHeightAt(plane, c)).toBeGreaterThan(1000);
+    }
+  });
+  it('pata je na líci zdi, ne na ose (zeď 300 s vnitřním lícem po kreslené čáře)', () => {
+    const h = room();
+    const rp = roofFromWall(h.floor, h.floor.walls[0]!.id)!;
+    const ys = new Set([rp.eave.a.y, rp.eave.b.y]);
+    expect(ys.size).toBe(1);
+    const y = [...ys][0]!;
+    const poly = detectRooms(h.floor)[0]!.polygon;
+    // pata leží na obrysu místnosti (vnitřní líc)
+    const xs = poly.map((p) => p.y);
+    expect([Math.min(...xs), Math.max(...xs)]).toContain(y);
+  });
+  it('značka se najde klepnutím a nic nenajde daleko', () => {
+    const f = floorWith([north()]);
+    const m = roofMarker(f.roofPlanes![0]!);
+    expect(hitRoof(f, m, 100)).toBe('rp1');
+    expect(hitRoof(f, { x: m.x + 3000, y: m.y }, 100)).toBeNull();
+  });
+});
+
+describe('průvodce a kontrola s podkrovím', () => {
+  it('průvodce nabídne výšku nadezdívky a sklon každé šikminy', () => {
+    const f = floorWith([north()]);
+    f.roofPlanes![0]!.eaveHeight.status = 'estimated'; f.roofPlanes![0]!.pitchDeg.status = 'estimated';
+    const it = buildWizardItems(f).filter((i) => i.type === 'roofEave' || i.type === 'roofPitch');
+    expect(it.map((i) => [i.type, i.done])).toEqual([['roofEave', false], ['roofPitch', false]]);
+    f.roofPlanes![0]!.eaveHeight.status = 'measured';
+    expect(buildWizardItems(f).find((i) => i.type === 'roofEave')!.done).toBe(true);
+  });
+  it('nesoulad měření se hlásí v kontrole', () => {
+    const p = plane('rp1', { x: 0, y: 0 }, { x: 6000, y: 0 }, 1, { measure: { method: 'ceilingRun', values: { ceiling: 2540, run: 1500 } } });
+    const issues = checkClosure(floorWith([p]));
+    expect(issues.map((i) => [i.kind, i.mm])).toEqual([['roof', 40]]);
+    expect(checkClosure(floorWith([north()]))).toEqual([]);
+  });
+  it('změna patra jde vrátit (rovný strop)', () => {
+    const h = new History(createFloor());
+    h.execute(setFloorCommand(h.floor, { noFlatCeiling: true, ceilingHeight: 2400 }));
+    expect(h.floor).toMatchObject({ noFlatCeiling: true, ceilingHeight: 2400 });
+    h.undo();
+    expect(h.floor.noFlatCeiling).toBeUndefined();
+    expect(h.floor.ceilingHeight).toBe(2600);
   });
 });

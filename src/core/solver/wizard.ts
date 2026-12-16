@@ -2,7 +2,7 @@ import { centroid } from '../geometry/vec';
 import { namedRooms } from '../geometry/rooms';
 import { OPENING_NAMES, type Floor } from '../model/types';
 
-export type WizardType = 'wall' | 'diag' | 'thickness' | 'offset' | 'width';
+export type WizardType = 'wall' | 'diag' | 'thickness' | 'offset' | 'width' | 'roofEave' | 'roofPitch';
 
 export interface WizardItem {
   /** stabilní klíč (pro „přeskočeno“) */
@@ -17,6 +17,7 @@ export interface WizardItem {
   a?: string;
   b?: string;
   openingId?: string;
+  roofId?: string;
 }
 
 /**
@@ -76,6 +77,11 @@ export function buildWizardItems(floor: Floor): WizardItem[] {
   const loose = floor.walls.map((w) => w.id).filter((id) => !used.has(id));
   for (const w of loose) addWall(w, 'Ostatní zdi');
   if (loose.length) addExtras(loose, 'Ostatní zdi');
+  // podkroví: výška nadezdívky (zadá se číslem) a sklon (jedna ze tří variant v panelu)
+  for (const rp of floor.roofPlanes ?? []) {
+    items.push({ key: 'roofEave:' + rp.id, type: 'roofEave', group: 'Podkroví', label: `Šikmina ${rp.id} – výška nadezdívky`, done: rp.eaveHeight.status === 'measured', roofId: rp.id });
+    items.push({ key: 'roofPitch:' + rp.id, type: 'roofPitch', group: 'Podkroví', label: `Šikmina ${rp.id} – sklon (výška stropu, vzdálenost…)`, done: rp.pitchDeg.status !== 'estimated', roofId: rp.id });
+  }
   // tloušťky/otvory zdí, které jsou ve více místnostech, se nesmí zdvojit
   const seen = new Set<string>();
   return items.filter((it) => (seen.has(it.key) ? false : (seen.add(it.key), true)));

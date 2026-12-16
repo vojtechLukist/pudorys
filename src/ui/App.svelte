@@ -4,6 +4,7 @@
   import WallPanel from './WallPanel.svelte';
   import RoomPanel from './RoomPanel.svelte';
   import OpeningPanel from './OpeningPanel.svelte';
+  import RoofPanel from './RoofPanel.svelte';
   import WizardBar from './WizardBar.svelte';
   import ClosurePanel from './ClosurePanel.svelte';
   import ExportPanel from './ExportPanel.svelte';
@@ -94,7 +95,7 @@
 
   const types: [WallType, string][] = [['exterior', 'Obvodová'], ['loadBearing', 'Nosná'], ['partition', 'Příčka'], ['drywall', 'SDK']];
   const justs: [Justify, string][] = [['inner', 'Vnitřní líc'], ['center', 'Osa'], ['outer', 'Vnější líc']];
-  const tools = [['select', 'Výběr', 'select'], ['wall', 'Zeď', 'wall'], ['window', 'Okno', 'window'], ['door', 'Dveře', 'door'], ['passage', 'Otvor', 'opening']] as const;
+  const tools = [['select', 'Výběr', 'select'], ['wall', 'Zeď', 'wall'], ['window', 'Okno', 'window'], ['door', 'Dveře', 'door'], ['passage', 'Otvor', 'opening'], ['roof', 'Šikmina', 'roof']] as const;
 
   function key(k: string) {
     if (app.mode === 'planner') { app.fKey(k); return; }
@@ -197,7 +198,7 @@
       <div class="row"><span>Kreslit prstem</span><button class="switch" class:on={app.fingerDraw} role="switch" aria-label="Kreslit prstem" aria-checked={app.fingerDraw} onclick={() => (app.fingerDraw = !app.fingerDraw)}></button></div>
     </aside>
   {/if}
-  {#if showProps}<WallPanel {app} /><RoomPanel {app} /><OpeningPanel {app} />{/if}
+  {#if showProps}<WallPanel {app} /><RoomPanel {app} /><OpeningPanel {app} /><RoofPanel {app} />{/if}
   {#if plan}<ClosurePanel {app} /><ExportPanel {app} />{:else}<PlannerLibrary {app} /><FurniturePanel {app} />{/if}
 
   {#if showEmpty}
@@ -216,6 +217,9 @@
   <div class="dock">
     {#if plan && app.tool === 'wall' && app.rev >= 0 && app.wall.active}
       <button class="btn primary" onpointerdown={(e) => { e.preventDefault(); app.wall.finish(); app.touch(); }}><Icon name="check" size={20} />Ukončit zeď</button>
+    {/if}
+    {#if plan && app.tool === 'roof' && !app.dimEdit}
+      <div class="toast" role="status"><Icon name="roof" size={22} /><span>Klepněte na zeď, kde začíná šikmina</span><button class="btn" onclick={() => app.setTool('select')}>Zrušit</button></div>
     {/if}
     {#if app.wizardDone}
       <div class="toast ok"><Icon name="check" size={22} /><span>Průvodce prošel všechny rozměry</span><button class="btn" onclick={() => (app.wizardDone = false)}>OK</button></div>

@@ -22,3 +22,11 @@ export function removeRoofPlaneCommand(floor: Floor, id: string): Command {
   if (index < 0) return { label: 'Smazat šikminu', ops: [] };
   return { label: 'Smazat šikminu', ops: [{ t: 'remove', coll: 'roofPlanes', item: structuredClone(list[index]!), index }] };
 }
+
+/** Úprava vlastností patra (rovný strop, výšky vrstevnic). `undefined` volitelné pole odstraní. */
+export function setFloorCommand(floor: Floor, after: Partial<Pick<Floor, 'ceilingHeight' | 'ceilingArea' | 'noFlatCeiling' | 'heightContours'>>): Command {
+  const cur = floor as unknown as Record<string, unknown>;
+  const before: Record<string, unknown> = {};
+  for (const k of Object.keys(after)) before[k] = structuredClone(cur[k]);
+  return { label: 'Úprava patra', ops: [{ t: 'floor', before, after: structuredClone(after) as Record<string, unknown> }] };
+}
