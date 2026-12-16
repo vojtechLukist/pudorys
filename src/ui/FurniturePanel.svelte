@@ -8,6 +8,13 @@
   const f = $derived(app.selectedFurniture);
   let name = $state('');
   $effect(() => { name = f?.name ?? ''; });
+  let confirmDel = $state(false);
+  let delTimer: ReturnType<typeof setTimeout> | undefined;
+  function askDelete() {
+    if (!confirmDel) { confirmDel = true; clearTimeout(delTimer); delTimer = setTimeout(() => (confirmDel = false), 3000); return; }
+    confirmDel = false; app.deleteFurniture();
+  }
+  $effect(() => { void f?.id; confirmDel = false; });
   const circle = $derived(f?.shape === 'circle');
   const dims = $derived<['w' | 'd' | 'h', string, number][]>(f ? (circle ? [['w', 'Průměr', f.w], ['h', 'Výška', f.h]] : [['w', 'Šířka', f.w], ['d', 'Hloubka', f.d], ['h', 'Výška', f.h]]) : []);
 </script>
@@ -49,6 +56,6 @@
     <div class="row"><span>Zamknout</span><button class="switch" class:on={f.locked} role="switch" aria-label="Zamknout" aria-checked={f.locked} onclick={() => app.setFurniture({ locked: !f.locked })}></button></div>
     <button class="btn" onclick={() => app.duplicateFurniture()}><Icon name="layers" size={20} />Duplikovat</button>
     <button class="btn" onclick={() => app.saveTemplate()}><Icon name="file" size={20} />Uložit jako šablonu</button>
-    <button class="btn danger" onclick={() => app.deleteFurniture()}><Icon name="trash" size={20} />Smazat</button>
+    <button class="btn danger" onclick={askDelete}><Icon name="trash" size={20} />{confirmDel ? 'Opravdu smazat?' : 'Smazat'}</button>
   </aside>
 {/if}
