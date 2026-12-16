@@ -81,7 +81,7 @@ export interface Furniture {
   rotation: number;
   room: string | null;
   /** přilepení ke zdi: poloha se počítá ze zdi, takže jede s ní */
-  wall: { id: string; offset: number } | null;
+  wall: { id: string; offset: number; /** strana zdi, na které leží plocha (výchozí L) */ side?: 'L' | 'R' } | null;
   clearance: { front: number; left: number; right: number; back: number };
   locked: boolean;
   /** přípojné body pro pozdější profese (voda, odpad, silový přívod…) */

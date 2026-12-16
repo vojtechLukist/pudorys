@@ -224,7 +224,7 @@
     {#if !plan}
       {#if app.fEdit}
         <Keypad typed={app.fEdit.typed} active={true} onkey={key} prompt={app.fPrompt} unit={app.fEdit.field === 'rot' ? '°' : 'cm'}
-          nextLabel={app.fEdit.field === 'rot' ? 'Hotovo' : 'Další rozměr'} oncancel={() => app.fKey('ESC')} />
+          nextLabel={app.fEdit.field === 'rot' ? 'Hotovo' : app.fEdit.field === 'gap' ? 'Další kóta' : 'Další rozměr'} oncancel={() => app.fKey('ESC')} />
       {:else if app.rev >= 0 && app.pl.armed}
         <div class="toast" role="status"><Icon name="plus" size={22} /><span>Klepněte do plánu: {app.pl.armed.name}</span><button class="btn" onclick={() => { app.pl.arm(null); app.touch(); }}>Zrušit</button></div>
       {/if}

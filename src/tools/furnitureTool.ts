@@ -1,5 +1,7 @@
 import { furnitureFrom, type CatalogItem } from '../core/furniture/catalog';
 import { furnitureAt, normAngle } from '../core/furniture/geometry';
+import { furnitureDims, hitFurnitureDim, type DimSide, type FDim } from '../core/furniture/dims';
+import { snapFurniturePose, type Guide, type PoseSnap } from '../core/furniture/snap';
 import { namedRoomAt } from '../core/geometry/rooms';
 import type { Pt } from '../core/geometry/vec';
 import { addFurnitureCommand, patchFurnitureCommand } from '../core/model/furniture';
@@ -23,12 +25,16 @@ export type Armed = Pick<CatalogItem, 'id' | 'name' | 'category' | 'shape' | 'w'
 export class FurnitureTool {
   selectedId: string | null = null;
   armed: Armed | null = null;
-  /** poloha kurzoru pro „duch“ vkládané položky */
-  hoverPt: Pt | null = null;
+  /** přichycená poloha „ducha“ vkládané položky */
+  hoverPose: PoseSnap | null = null;
+  /** vodicí čáry zarovnání při tažení / vkládání */
+  guides: Guide[] = [];
+  /** klepnutá kóta vybrané položky (store otevře zadání čísla) */
+  dimHit: { side: DimSide; value: number } | null = null;
   /** místnost, do které se naposled klepnulo (řídí knihovnu) */
   roomCtx: { id: string | null; type: string | null; name: string } | null = null;
   /** tažená položka: živá poloha */
-  dragPos: { id: string; x: number; y: number } | null = null;
+  dragPos: { id: string; x: number; y: number; rotation: number; wall: PoseSnap['wall'] } | null = null;
   /** dvouprstové otočení: živý úhel (přichycený po 15°) */
   rotPreview: { id: string; rotation: number } | null = null;
   private rot: { id: string; start: number; base: number } | null = null;
@@ -53,14 +59,20 @@ export class FurnitureTool {
     const p = this.rotPreview, r = this.rot;
     this.rot = null; this.rotPreview = null;
     if (!p || !r || p.rotation === r.base) return;
-    this.host.execute(patchFurnitureCommand(this.host.floor(), p.id, { rotation: p.rotation }));
+    this.host.execute(patchFurnitureCommand(this.host.floor(), p.id, { rotation: p.rotation, wall: null }));
   }
   get dragging(): boolean { return !!this.dragPos; }
   get selected(): Furniture | null { return this.host.floor().layers.furniture.find((f) => f.id === this.selectedId) ?? null; }
 
-  private snap(p: Pt): Pt {
-    const g = this.host.grid();
-    return g > 0 ? { x: Math.round(p.x / g) * g, y: Math.round(p.y / g) * g } : { x: Math.round(p.x), y: Math.round(p.y) };
+  private snap(f: { id?: string; w: number; d: number; rotation: number; shape?: 'rect' | 'circle' }, p: Pt): PoseSnap {
+    return snapFurniturePose(this.host.floor(), f, p, { tol: this.host.snapTol() * 1.2, grid: this.host.grid() });
+  }
+  /** Kóty vybrané položky k nejbližším zdem (při tažení / otáčení podle živé polohy). */
+  dims(): FDim[] {
+    const f = this.selected; if (!f) return [];
+    const d = this.dragPos && this.dragPos.id === f.id ? this.dragPos : null;
+    const rot = this.rotPreview && this.rotPreview.id === f.id ? this.rotPreview.rotation : d?.rotation ?? f.rotation;
+    return furnitureDims(this.host.floor(), { x: d?.x ?? f.x, y: d?.y ?? f.y, w: f.w, d: f.d, rotation: rot });
   }
   private roomAt(p: Pt) {
     const r = namedRoomAt(this.host.floor(), p);
@@ -69,24 +81,34 @@ export class FurnitureTool {
   /** Položka pod bodem (dotyk má větší dosah). */
   hitAt(p: Pt): Furniture | null { return furnitureAt(this.host.floor(), p, this.host.snapTol() * 0.4); }
 
-  arm(item: Armed | null): void { this.armed = item; this.hoverPt = null; this.endDrag(); }
-  hover(p: Pt): void { if (this.armed) this.hoverPt = this.snap(p); }
+  arm(item: Armed | null): void { this.armed = item; this.hoverPose = null; this.guides = []; this.endDrag(); }
+  hover(p: Pt): void {
+    const a = this.armed; if (!a) return;
+    this.hoverPose = this.snap({ w: a.w, d: a.d, rotation: 0, shape: a.shape }, p);
+    this.guides = this.hoverPose.guides;
+  }
 
   /** Položka je vložena a vybrána. */
   private place(p: Pt): void {
     const item = this.armed; if (!item) return;
-    const at = this.snap(p);
-    const room = this.roomAt(at);
-    this.host.execute(addFurnitureCommand(this.host.floor(), furnitureFrom({ ...item, shape: item.shape ?? 'rect' }, at, room?.id ?? null)));
+    const pose = this.snap({ w: item.w, d: item.d, rotation: 0, shape: item.shape }, p);
+    const room = this.roomAt(pose);
+    this.host.execute(addFurnitureCommand(this.host.floor(), { ...furnitureFrom({ ...item, shape: item.shape ?? 'rect' }, pose, room?.id ?? null), rotation: pose.rotation, wall: pose.wall }));
     const l = this.host.floor().layers.furniture;
     this.selectedId = l[l.length - 1]!.id;
     if (room) this.roomCtx = room;
-    this.armed = null; this.hoverPt = null;
+    this.armed = null; this.hoverPose = null; this.guides = [];
   }
 
   /** Stisk / klepnutí. Vrací true, když ho nástroj spotřeboval (plátno se pak neposouvá). */
   down(p: Pt): boolean {
     if (this.armed) { this.place(p); return true; }
+    this.dimHit = null;
+    const sel = this.selected;
+    if (sel) {
+      const dh = hitFurnitureDim(this.dims(), p, this.host.snapTol() / 14);
+      if (dh) { this.dimHit = { side: dh.side, value: dh.value }; return true; }
+    }
     const hit = this.hitAt(p);
     if (hit) {
       this.selectedId = hit.id;
@@ -110,22 +132,24 @@ export class FurnitureTool {
 
   move(p: Pt): void {
     const g = this.grab; if (!g) return;
-    const q = this.snap({ x: p.x + g.dx, y: p.y + g.dy });
-    this.dragPos = { id: g.id, x: q.x, y: q.y };
+    const f = this.host.floor().layers.furniture.find((x) => x.id === g.id); if (!f) return;
+    const q = this.snap(f, { x: p.x + g.dx, y: p.y + g.dy });
+    this.dragPos = { id: g.id, x: q.x, y: q.y, rotation: q.rotation, wall: q.wall };
+    this.guides = q.guides;
   }
 
   up(): void { this.endDrag(true); }
 
   private endDrag(commit = false): void {
     const d = this.dragPos, g = this.grab;
-    this.dragPos = null; this.grab = null;
+    this.dragPos = null; this.grab = null; this.guides = [];
     if (!commit || !d || !g || (d.x === g.x0 && d.y === g.y0)) return;
     const room = this.roomAt(d);
-    this.host.execute(patchFurnitureCommand(this.host.floor(), d.id, { x: d.x, y: d.y, room: room?.id ?? null }));
+    this.host.execute(patchFurnitureCommand(this.host.floor(), d.id, { x: d.x, y: d.y, rotation: d.rotation, wall: d.wall, room: room?.id ?? null }));
     if (room) this.roomCtx = room;
   }
 
-  cancel(): void { this.endRotate(); this.endDrag(); this.armed = null; this.hoverPt = null; }
+  cancel(): void { this.endRotate(); this.endDrag(); this.armed = null; this.hoverPose = null; this.guides = []; }
   /** Zahodí výběr, který už neplatí (položka smazána / Zpět). */
   validate(): void { if (this.selectedId && !this.selected) this.selectedId = null; }
 }

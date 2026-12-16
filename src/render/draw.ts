@@ -37,9 +37,12 @@ export interface DrawOpts {
   furniture?: boolean;
   /** Planner: vybraná položka, živá poloha tažené položky a „duch“ vkládané položky */
   furnitureSel?: string | null;
-  furnitureDrag?: { id: string; x: number; y: number } | null;
+  furnitureDrag?: { id: string; x: number; y: number; rotation: number } | null;
+  /** kóty vybrané položky ke zdem a vodicí čáry zarovnání */
+  furnitureDims?: { side: string; from: Pt; to: Pt; value: number; pos: Pt; label?: string }[];
+  furnitureGuides?: { from: Pt; to: Pt }[];
   furnitureRot?: { id: string; rotation: number } | null;
-  furnitureGhost?: { catalogId: string | null; side?: 'L' | 'R'; w: number; d: number; shape?: 'rect' | 'circle'; x: number; y: number } | null;
+  furnitureGhost?: { rotation?: number; catalogId: string | null; side?: 'L' | 'R'; w: number; d: number; shape?: 'rect' | 'circle'; x: number; y: number } | null;
 }
 
 /** Vykreslí patro v architektonickém stylu. Žádná logika modelu – jen převod geometrie z core na tahy. */
@@ -155,7 +158,7 @@ function drawFurniture(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport,
     const pos = drag && drag.id === f.id ? drag : f;
     const c = toScreen(v, pos);
     ctx.save();
-    const rot = o.furnitureRot && o.furnitureRot.id === f.id ? o.furnitureRot.rotation : f.rotation;
+    const rot = o.furnitureRot && o.furnitureRot.id === f.id ? o.furnitureRot.rotation : pos === drag ? drag!.rotation : f.rotation;
     ctx.translate(c.x, c.y); ctx.rotate((rot * Math.PI) / 180);
     const w = f.w * v.scale, d = f.d * v.scale, circle = f.shape === 'circle';
     drawFurnitureSymbol(ctx, f, t, v.scale);
@@ -171,11 +174,24 @@ function drawFurniture(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport,
   const g = o.furnitureGhost;
   if (g) {
     const c = toScreen(v, g);
-    ctx.save(); ctx.translate(c.x, c.y); ctx.globalAlpha = 0.55;
+    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(((g.rotation ?? 0) * Math.PI) / 180); ctx.globalAlpha = 0.55;
     drawFurnitureSymbol(ctx, g, t, v.scale);
     shapePath(ctx, g.w * v.scale, g.d * v.scale, g.shape === 'circle');
     ctx.setLineDash([6, 4]); ctx.lineWidth = 2; ctx.strokeStyle = t.select; ctx.stroke();
     ctx.restore();
+  }
+  for (const gd of o.furnitureGuides ?? []) {
+    const a = toScreen(v, gd.from), b = toScreen(v, gd.to);
+    ctx.setLineDash([2, 5]); ctx.lineCap = 'round'; ctx.strokeStyle = t.guide; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = 'butt';
+  }
+  for (const dm of o.furnitureDims ?? []) {
+    const a = toScreen(v, dm.from), b = toScreen(v, dm.to), m = toScreen(v, dm.pos);
+    ctx.strokeStyle = t.select; ctx.lineWidth = 1.25;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    const ang = Math.atan2(b.y - a.y, b.x - a.x), nx = -Math.sin(ang) * 5, ny = Math.cos(ang) * 5;
+    ctx.beginPath(); for (const q of [a, b]) { ctx.moveTo(q.x - nx, q.y - ny); ctx.lineTo(q.x + nx, q.y + ny); } ctx.stroke();
+    accentPill(ctx, m.x, m.y, dm.label ?? fmtCm(dm.value), t, 14);
   }
 }
 

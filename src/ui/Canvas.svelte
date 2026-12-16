@@ -21,7 +21,7 @@
       const ctx = canvas?.getContext('2d');
       if (!ctx || !w) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawFloor(ctx, w, h, app.floor, app.view, { theme: theme(), showDims: app.showDims && app.mode === 'plan', muted: app.mode === 'planner', furniture: app.mode === 'planner', furnitureSel: app.pl.selectedId, furnitureDrag: app.pl.dragPos, furnitureRot: app.pl.rotPreview, furnitureGhost: app.pl.armed && app.pl.hoverPt ? { catalogId: app.pl.armed.base ?? app.pl.armed.id, w: app.pl.armed.w, d: app.pl.armed.d, shape: app.pl.armed.shape, ...app.pl.hoverPt } : null, grid: app.snapGrid, preview: app.wall.preview(), selection: app.mode === 'plan' && app.tool === 'select' ? app.selection : null, dimEdit: app.dimEdit ? { wallId: app.dimEdit.wallId, opening: app.dimEdit.opening, diag: app.dimEdit.diag, thick: app.dimEdit.thick, typed: app.dimEdit.typed } : null, issues: app.closureIssues, drawStyle: { thickness: WALL_PRESETS[app.wallType].thickness, justify: app.justify }, openingPreview: app.isOpeningTool ? app.opening.preview : null });
+      drawFloor(ctx, w, h, app.floor, app.view, { theme: theme(), showDims: app.showDims && app.mode === 'plan', muted: app.mode === 'planner', furniture: app.mode === 'planner', furnitureSel: app.pl.selectedId, furnitureDrag: app.pl.dragPos, furnitureRot: app.pl.rotPreview, furnitureGhost: app.pl.armed && app.pl.hoverPose ? { catalogId: app.pl.armed.base ?? app.pl.armed.id, w: app.pl.armed.w, d: app.pl.armed.d, shape: app.pl.armed.shape, x: app.pl.hoverPose.x, y: app.pl.hoverPose.y, rotation: app.pl.hoverPose.rotation } : null, furnitureGuides: app.mode === 'planner' ? app.pl.guides : [], furnitureDims: app.mode === 'planner' ? app.pl.dims().map((d) => (app.fEdit?.field === 'gap' && app.fEdit.side === d.side ? { ...d, label: (app.fEdit.typed || '') + ' ▌' } : d)) : [], grid: app.snapGrid, preview: app.wall.preview(), selection: app.mode === 'plan' && app.tool === 'select' ? app.selection : null, dimEdit: app.dimEdit ? { wallId: app.dimEdit.wallId, opening: app.dimEdit.opening, diag: app.dimEdit.diag, thick: app.dimEdit.thick, typed: app.dimEdit.typed } : null, issues: app.closureIssues, drawStyle: { thickness: WALL_PRESETS[app.wallType].thickness, justify: app.justify }, openingPreview: app.isOpeningTool ? app.opening.preview : null });
     });
   }
   $effect(() => { void app.rev; void app.view.scale; void app.view.ox; void app.view.oy; void app.snapGrid; void app.dimEdit?.typed; void app.dimEdit?.wallId; void app.dimEdit?.diag; void app.dimEdit?.thick; void app.theme; void app.showDims; void app.mode; if (themeKey !== app.theme) themeVal = undefined; redraw(); });
@@ -98,7 +98,7 @@
     }
     // Planner: zdi jsou jen ke čtení; myš a pero vybírají / tahají nábytek, jinak posouvají plátno
     if (app.mode === 'planner' && e.button === 0 && e.pointerType !== 'touch') {
-      if (app.pl.down(world(e))) { selDrag = e.pointerId; app.touch(); return; }
+      if (app.pl.down(world(e))) { app.syncFDim(); selDrag = e.pointerId; app.touch(); return; }
       app.touch();
     }
     if ((e.button !== 0 && e.pointerType === 'mouse') || app.mode === 'planner') { gesture = null; touches.set(-1, local(e)); return; }
@@ -159,7 +159,7 @@
         if (!gesture.moved && quick && !wasDrawing) {
           if (gesture.maxFingers === 2) app.undo();
           else if (gesture.maxFingers === 3) app.redo();
-          else if (app.mode !== 'plan') { if (gesture.maxFingers === 1) { app.pl.down(world(e)); app.pl.up(); app.touch(); } }
+          else if (app.mode !== 'plan') { if (gesture.maxFingers === 1) { app.pl.down(world(e)); app.syncFDim(); app.pl.up(); app.touch(); } }
           else if (gesture.maxFingers === 1 && app.isOpeningTool) { app.opening.up(world(e)); app.touch(); }
           else if (gesture.maxFingers === 1 && app.tool === 'select') { app.select.pick(world(e)); app.syncDim(); app.touch(); }
         }
