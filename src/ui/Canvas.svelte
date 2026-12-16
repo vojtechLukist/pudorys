@@ -1,0 +1,195 @@
+<script lang="ts">
+  import { WALL_PRESETS } from '../core/model';
+  import { onMount } from 'svelte';
+  import { drawFloor } from '../render/draw';
+  import { pan, pinch, toWorld, zoomAt, type Viewport } from '../render/viewport';
+  import type { AppState } from './store.svelte';
+  import { themeFrom, type PlanTheme } from '../render/theme';
+
+  let { app }: { app: AppState } = $props();
+  let canvas: HTMLCanvasElement;
+  let box: HTMLDivElement;
+  let w = $state(0), h = $state(0), dpr = 1;
+  let raf = 0;
+  let themeKey = '', themeVal: PlanTheme | undefined;
+  function theme(): PlanTheme { if (!themeVal || themeKey !== app.theme) { themeVal = themeFrom(document.documentElement); themeKey = app.theme; } return themeVal; }
+
+  function redraw() {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      const ctx = canvas?.getContext('2d');
+      if (!ctx || !w) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawFloor(ctx, w, h, app.floor, app.view, { theme: theme(), showDims: app.showDims, grid: app.snapGrid, preview: app.wall.preview(), selection: app.tool === 'select' ? app.selection : null, dimEdit: app.dimEdit ? { wallId: app.dimEdit.wallId, opening: app.dimEdit.opening, diag: app.dimEdit.diag, thick: app.dimEdit.thick, typed: app.dimEdit.typed } : null, issues: app.closureIssues, drawStyle: { thickness: WALL_PRESETS[app.wallType].thickness, justify: app.justify }, openingPreview: app.isOpeningTool ? app.opening.preview : null });
+    });
+  }
+  $effect(() => { void app.rev; void app.view.scale; void app.view.ox; void app.view.oy; void app.snapGrid; void app.dimEdit?.typed; void app.dimEdit?.wallId; void app.dimEdit?.diag; void app.dimEdit?.thick; void app.theme; void app.showDims; if (themeKey !== app.theme) themeVal = undefined; redraw(); });
+
+  onMount(() => {
+    const ro = new ResizeObserver(() => {
+      dpr = window.devicePixelRatio || 1;
+      w = box.clientWidth; h = box.clientHeight;
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      redraw();
+    });
+    ro.observe(box);
+    return () => ro.disconnect();
+  });
+
+  // --- vstup ---
+  const touches = new Map<number, { x: number; y: number }>();
+  let drawingId: number | null = null;
+  let selDrag: number | null = null;
+  let gesture: { moved: boolean; dist: number; start: number; maxFingers: number } | null = null;
+  let lastTap = 0;
+  let lastTapPos = { x: -999, y: -999 };
+  /** Dvojklepnutí = druhé klepnutí do 300 ms na tomtéž místě (≤ 16 px). */
+  function isDouble(e: PointerEvent): boolean {
+    const l = local(e); const t = performance.now();
+    const dbl = t - lastTap < 300 && Math.hypot(l.x - lastTapPos.x, l.y - lastTapPos.y) <= 16;
+    lastTap = t; lastTapPos = l;
+    return dbl;
+  }
+
+  let lp: ReturnType<typeof setTimeout> | undefined;
+  let lpAt = { x: 0, y: 0 };
+  const clearLong = () => { clearTimeout(lp); lp = undefined; };
+  function armLong(e: PointerEvent) {
+    clearLong();
+    if (app.tool !== 'select') return;
+    lpAt = { x: e.clientX, y: e.clientY };
+    const touch = e.pointerType === 'touch', at = local(e);
+    lp = setTimeout(() => {
+      lp = undefined;
+      if (touch) { if (!gesture || gesture.moved || touches.size !== 1) return; app.select.pick(toWorld(app.view, at)); app.syncDim(); app.touch(); }
+      const k = app.selection?.kind;
+      if (k === 'wall' || k === 'opening') app.menu = { x: lpAt.x + 8, y: lpAt.y + 8 };
+    }, 520);
+  }
+  const local = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const world = (e: PointerEvent) => toWorld(app.view, local(e));
+  const drawsWith = (e: PointerEvent) => app.tool === 'wall' && (e.pointerType !== 'touch' || app.fingerDraw);
+
+  function onDown(e: PointerEvent) {
+    canvas.setPointerCapture(e.pointerId);
+    // boční tlačítko pera (button 2) / guma (button 5): ukončí řetěz zdí
+    if (e.pointerType === 'pen' && (e.button === 2 || e.button === 5) && app.tool === 'wall') { app.wall.finish(); app.touch(); return; }
+    if (e.pointerType === 'touch') {
+      touches.set(e.pointerId, local(e));
+      if (!gesture) gesture = { moved: false, dist: 0, start: performance.now(), maxFingers: 0 };
+      gesture.maxFingers = Math.max(gesture.maxFingers, touches.size);
+      if (touches.size === 1) armLong(e); else clearLong();
+      if (drawsWith(e) && touches.size === 1) { drawingId = e.pointerId; app.wall.down(world(e)); app.touch(); }
+      else if (drawingId !== null) { drawingId = null; }
+      return;
+    }
+    if (e.button !== 0 && e.pointerType === 'mouse') { gesture = null; touches.set(-1, local(e)); return; }
+    if (app.tool === 'wall') { drawingId = e.pointerId; app.wall.down(world(e)); app.touch(); }
+    else if (app.isOpeningTool) { app.opening.move(world(e)); app.touch(); selDrag = e.pointerId; }
+    else { selDrag = e.pointerId; app.select.down(world(e)); app.syncDim(); app.touch(); armLong(e); }
+  }
+
+  function onMove(e: PointerEvent) {
+    if (lp && Math.hypot(e.clientX - lpAt.x, e.clientY - lpAt.y) > 10) clearLong();
+    if (e.pointerType === 'touch') {
+      const prev = touches.get(e.pointerId); if (!prev) return;
+      const cur = local(e);
+      if (drawingId === e.pointerId) { touches.set(e.pointerId, cur); app.wall.move(world(e)); app.touch(); return; }
+      if (touches.size === 2) {
+        const ids = [...touches.keys()]; const a0 = touches.get(ids[0]!)!, b0 = touches.get(ids[1]!)!;
+        touches.set(e.pointerId, cur);
+        const a1 = touches.get(ids[0]!)!, b1 = touches.get(ids[1]!)!;
+        app.view = pinch(app.view, a0, b0, a1, b1);
+      } else if (touches.size === 1) {
+        app.view = pan(app.view, cur.x - prev.x, cur.y - prev.y);
+        touches.set(e.pointerId, cur);
+      } else touches.set(e.pointerId, cur);
+      if (gesture) { gesture.dist += Math.hypot(cur.x - prev.x, cur.y - prev.y); if (gesture.dist > 8) gesture.moved = true; }
+      return;
+    }
+    if (touches.has(-1)) { // pravé/prostřední tlačítko myši = posun
+      const prev = touches.get(-1)!, cur = local(e);
+      app.view = pan(app.view, cur.x - prev.x, cur.y - prev.y); touches.set(-1, cur); return;
+    }
+    if (app.tool === 'wall') { app.wall.move(world(e)); app.touch(); }
+    else if (app.isOpeningTool) { app.opening.move(world(e)); app.touch(); }
+    else if (selDrag === e.pointerId) { app.select.move(world(e)); app.touch(); }
+  }
+
+  function onUp(e: PointerEvent) {
+    clearLong();
+    if (e.pointerType === 'touch') {
+      const wasDrawing = drawingId === e.pointerId;
+      touches.delete(e.pointerId);
+      if (wasDrawing) {
+        drawingId = null;
+        if (isDouble(e)) app.wall.finish(); else app.wall.up(world(e));
+        app.touch();
+      }
+      if (touches.size === 0 && gesture) {
+        const quick = performance.now() - gesture.start < 350;
+        if (!gesture.moved && quick && !wasDrawing) {
+          if (gesture.maxFingers === 2) app.undo();
+          else if (gesture.maxFingers === 3) app.redo();
+          else if (gesture.maxFingers === 1 && app.isOpeningTool) { app.opening.up(world(e)); app.touch(); }
+          else if (gesture.maxFingers === 1 && app.tool === 'select') { app.select.pick(world(e)); app.syncDim(); app.touch(); }
+        }
+        gesture = null;
+      }
+      return;
+    }
+    if (touches.has(-1)) { touches.delete(-1); return; }
+    if (drawingId === e.pointerId) {
+      drawingId = null;
+      if (isDouble(e)) app.wall.finish(); else app.wall.up(world(e));
+      app.touch();
+    } else if (selDrag === e.pointerId) {
+      selDrag = null;
+      if (app.isOpeningTool) app.opening.up(world(e)); else app.select.up(world(e));
+      app.touch();
+    } else touches.delete(e.pointerId);
+  }
+
+  function onWheel(e: WheelEvent) {
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    const at = { x: e.clientX - r.left, y: e.clientY - r.top };
+    if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) >= 50 || e.deltaMode) app.view = zoomAt(app.view, at, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+    else app.view = pan(app.view, -e.deltaX, -e.deltaY);
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.shiftKey ? app.redo() : app.undo(); e.preventDefault(); return; }
+    if (e.ctrlKey && e.key.toLowerCase() === 'y') { app.redo(); e.preventDefault(); return; }
+    if (app.dimEdit) {
+      if (/^\d$/.test(e.key)) app.dimKey(e.key);
+      else if (e.key === ',' || e.key === '.') app.dimKey(',');
+      else if (e.key === 'Backspace') app.dimKey('⌫');
+      else if (e.key === 'Enter') app.dimKey('OK');
+      else if (e.key === 'Escape') app.dimKey('ESC');
+      else return;
+      e.preventDefault(); return;
+    }
+    if (app.tool !== 'wall') return;
+    if (/^\d$/.test(e.key)) app.wall.type(e.key);
+    else if (e.key === ',' || e.key === '.') app.wall.type(',');
+    else if (e.key === 'Backspace') app.wall.backspace();
+    else if (e.key === 'Enter') app.wall.enter();
+    else if (e.key === 'Escape') app.wall.finish();
+    else return;
+    app.touch(); e.preventDefault();
+  }
+</script>
+
+<svelte:window onkeydown={onKey} />
+<div class="box" bind:this={box}>
+  <canvas bind:this={canvas}
+    style="width:{w}px;height:{h}px"
+    onpointerdown={onDown} onpointermove={onMove} onpointerup={onUp} onpointercancel={onUp}
+    onwheel={onWheel} oncontextmenu={(e) => e.preventDefault()}></canvas>
+</div>
+
+<style>
+  .box { position: absolute; inset: 0; }
+  canvas { display: block; touch-action: none; }
+</style>

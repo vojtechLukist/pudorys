@@ -1,0 +1,43 @@
+import type { Floor } from '../model/types';
+import { hitDimension } from './dims';
+import { hitOpening } from './openings';
+import { roomAtPoint } from './rooms';
+import { computeWallGeometry } from './walls';
+import { dist, distToSegment, pointInPolygon, type Pt } from './vec';
+
+export type Hit = { kind: 'node' | 'wall' | 'dim' | 'room' | 'opening'; id: string; /** u místnosti: bod klepnutí */ at?: Pt };
+
+/**
+ * Co je pod bodem: kóta, uzel, zeď (uvnitř polygonu nebo v dosahu `tol` od obrysu), nakonec místnost.
+ * `tol` odpovídá 14 px na obrazovce (z něj se odvodí velikost pixelu pro kóty).
+ */
+export function hitTest(floor: Floor, p: Pt, tol: number): Hit | null {
+  const dimWall = hitDimension(floor, p, tol / 14);
+  if (dimWall) return { kind: 'dim', id: dimWall };
+  let bestNode: { id: string; d: number } | null = null;
+  for (const n of floor.nodes) {
+    const d = dist(n, p);
+    if (d <= tol && (!bestNode || d < bestNode.d)) bestNode = { id: n.id, d };
+  }
+  if (bestNode) return { kind: 'node', id: bestNode.id };
+
+  const op = hitOpening(floor, p, tol);
+  if (op) return { kind: 'opening', id: op };
+  const g = computeWallGeometry(floor);
+  let best: { id: string; d: number } | null = null;
+  for (const [id, poly] of g.polygons) {
+    let d = pointInPolygon(p, poly) ? 0 : Infinity;
+    if (d !== 0) {
+      for (let i = 0; i < poly.length; i++) d = Math.min(d, distToSegment(p, poly[i]!, poly[(i + 1) % poly.length]!).d);
+    }
+    if (d <= tol * 0.8 && (!best || d < best.d)) best = { id, d };
+  }
+  if (best) return { kind: 'wall', id: best.id };
+  return roomAtPoint(floor, p) ? { kind: 'room', id: Math.round(p.x) + ',' + Math.round(p.y), at: { x: Math.round(p.x), y: Math.round(p.y) } } : null;
+}
+
+export function wallLength(floor: Floor, wallId: string): number {
+  const w = floor.walls.find((x) => x.id === wallId);
+  const a = w && floor.nodes.find((n) => n.id === w.a), b = w && floor.nodes.find((n) => n.id === w.b);
+  return a && b ? Math.round(dist(a, b)) : 0;
+}

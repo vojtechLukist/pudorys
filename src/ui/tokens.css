@@ -1,0 +1,158 @@
+/*
+ * Design tokeny aplikace Půdorys.
+ * Téma se přepíná atributem data-theme="light|dark" na <html> (nebo na kontejneru, třeba v náhledech).
+ * Barvy výkresu (--draw-*) má plátno i export; renderer je čte přímo z těchto proměnných.
+ * Kontrast: text na panelech min. WCAG AA (4,5:1), velký text a ikony min. 3:1.
+ */
+
+:root {
+  /* ---- typografie ---- */
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-15: 15px; --fs-17: 17px; --fs-20: 20px; --fs-28: 28px;
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-bold: 700;
+  --lh-tight: 1.2; --lh-body: 1.4;
+
+  /* ---- mezery (mřížka 4/8) ---- */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px;
+  --gutter: 12px;               /* mezera panelů od okraje displeje */
+
+  /* ---- rádiusy ---- */
+  --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 22px; --r-pill: 999px;
+
+  /* ---- dotykové cíle (pt = css px) ---- */
+  --hit: 44px;                  /* minimum */
+  --hit-main: 52px;             /* hlavní nástroje a klávesnice */
+
+  /* ---- pohyb ---- */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-fast: 150ms; --dur: 220ms;
+
+  /* ---- bezpečné okraje iPadu ---- */
+  --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
+}
+
+/* ============================== SVĚTLÝ REŽIM ============================== */
+:root, [data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #E9EAE6;                         /* za plátnem (mimo výkres) */
+  --surface: rgba(255, 255, 255, 0.78);  /* plovoucí panely (s backdrop-filter) */
+  --surface-solid: #FBFBFA;              /* když blur není k dispozici / dialogy */
+  --surface-raised: rgba(255, 255, 255, 0.95);
+  --surface-sunken: rgba(18, 28, 38, 0.055);   /* pole, segmenty */
+  --border: rgba(18, 28, 38, 0.10);
+  --border-strong: rgba(18, 28, 38, 0.18);
+  --hover: rgba(18, 28, 38, 0.06);
+  --press: rgba(18, 28, 38, 0.12);
+  --scrim: rgba(12, 18, 24, 0.32);
+
+  --text-1: #12181E;      /* 17,5:1 na panelu */
+  --text-2: #46515B;      /* 8,0:1 */
+  --text-3: #5C6772;      /* 5,6:1 */
+  --text-disabled: #8D979F;
+
+  --accent: #0B7285;          /* petrolejová; bílý text na ní 5,6:1 */
+  --accent-hover: #0A6577;
+  --accent-press: #095667;
+  --accent-text: #0A6577;     /* akcent jako text na světlém */
+  --accent-soft: rgba(11, 114, 133, 0.12);
+  --on-accent: #FFFFFF;
+  --focus: rgba(11, 114, 133, 0.45);
+
+  /* stavy: jen pro význam, ne dekoraci */
+  --ok: #17703F;   --ok-soft: rgba(23, 112, 63, 0.12);
+  --warn: #A24A06; --warn-soft: rgba(224, 123, 22, 0.16); --warn-line: #E07B16;
+  --err: #B3261E;  --err-soft: rgba(179, 38, 30, 0.12);
+
+  --shadow-1: 0 1px 2px rgba(15, 23, 32, 0.08), 0 4px 16px rgba(15, 23, 32, 0.08);
+  --shadow-2: 0 2px 4px rgba(15, 23, 32, 0.10), 0 12px 40px rgba(15, 23, 32, 0.16);
+  --blur: saturate(1.6) blur(24px);
+
+  /* ---- výkres (světlý) ---- */
+  --draw-paper: #F6F6F3;
+  --draw-grid: rgba(24, 40, 54, 0.075);
+  --draw-grid-major: rgba(24, 40, 54, 0.14);
+  --draw-wall: #2A3138;                  /* nosné a obvodové: plná výplň */
+  --draw-wall-edge: #12181E;
+  --draw-partition: #FFFFFF;             /* příčka: světlá výplň + šrafa */
+  --draw-hatch: rgba(18, 24, 30, 0.62);
+  --draw-ink: #12181E;                   /* čáry otvorů, kóty */
+  --draw-hair: rgba(18, 24, 30, 0.55);   /* vlasová čára: oblouky dveří */
+  --draw-glass: #4C8DA0;
+  --draw-room: rgba(11, 114, 133, 0.055);
+  --draw-room-text: #26323B;
+  --draw-room-sub: #56626D;
+  --draw-dim: #1B242C;                   /* změřená kóta */
+  --draw-dim-line: rgba(27, 36, 44, 0.72);
+  --draw-dim-est: #B45309;               /* odhad */
+  --draw-dim-est-line: rgba(224, 123, 22, 0.9);
+  --draw-select: #0B7285;
+  --draw-guide: rgba(11, 114, 133, 0.7);
+  --draw-err: #C9372C;
+}
+
+/* ============================== TMAVÝ REŽIM ============================== */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0F1215;
+  --surface: rgba(30, 35, 41, 0.74);
+  --surface-solid: #1C2127;
+  --surface-raised: rgba(44, 51, 59, 0.92);
+  --surface-sunken: rgba(255, 255, 255, 0.07);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --hover: rgba(255, 255, 255, 0.07);
+  --press: rgba(255, 255, 255, 0.13);
+  --scrim: rgba(0, 0, 0, 0.5);
+
+  --text-1: #EEF2F5;      /* 14:1 */
+  --text-2: #B6C0C9;      /* 8,6:1 */
+  --text-3: #95A1AC;      /* 5,9:1 */
+  --text-disabled: #66717B;
+
+  --accent: #4CC3D3;
+  --accent-hover: #63CCDA;
+  --accent-press: #3AB1C1;
+  --accent-text: #6FD3E0;
+  --accent-soft: rgba(76, 195, 211, 0.16);
+  --on-accent: #04222A;   /* 8:1 na akcentu */
+  --focus: rgba(76, 195, 211, 0.5);
+
+  --ok: #6FD59A;   --ok-soft: rgba(111, 213, 154, 0.15);
+  --warn: #FFB35C; --warn-soft: rgba(255, 179, 92, 0.16); --warn-line: #FFAB4D;
+  --err: #FF8A82;  --err-soft: rgba(255, 138, 130, 0.16);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.32);
+  --shadow-2: 0 2px 4px rgba(0, 0, 0, 0.5), 0 12px 40px rgba(0, 0, 0, 0.5);
+  --blur: saturate(1.4) blur(24px);
+
+  /* ---- výkres (tmavý): vlastní paleta, žádná bílá plocha ---- */
+  --draw-paper: #171B1F;
+  --draw-grid: rgba(190, 205, 220, 0.075);
+  --draw-grid-major: rgba(190, 205, 220, 0.14);
+  --draw-wall: #8C98A4;                  /* zdi jsou světlejší než podklad, ne bílé */
+  --draw-wall-edge: #D5DCE3;
+  --draw-partition: #232A30;
+  --draw-hatch: rgba(200, 212, 224, 0.5);
+  --draw-ink: #D9E0E6;
+  --draw-hair: rgba(217, 224, 230, 0.55);
+  --draw-glass: #5FA3B6;
+  --draw-room: rgba(76, 195, 211, 0.05);
+  --draw-room-text: #DCE3E9;
+  --draw-room-sub: #98A5B1;
+  --draw-dim: #CBD4DC;
+  --draw-dim-line: rgba(203, 212, 220, 0.7);
+  --draw-dim-est: #FFB35C;
+  --draw-dim-est-line: rgba(255, 171, 77, 0.9);
+  --draw-select: #4CC3D3;
+  --draw-guide: rgba(76, 195, 211, 0.75);
+  --draw-err: #FF7A70;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur: 0ms; }
+}

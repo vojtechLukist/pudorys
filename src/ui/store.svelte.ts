@@ -1,0 +1,301 @@
+import { wallLength, type Hit } from '../core/geometry/hit';
+import { namedRoomAt } from '../core/geometry/rooms';
+import type { OpeningField } from '../core/geometry/dims';
+import { computeOpenings, swingsIntoRoom } from '../core/geometry/openings';
+import { OpeningTool } from '../tools/openingTool';
+import { parseCm, typeCm } from '../core/units';
+import { buildWizardItems, wizardProgress, type WizardItem } from '../core/solver/wizard';
+import { checkClosure, type ClosureIssue } from '../core/solver/closure';
+import { createFloor, deleteWallCommand, History, deleteOpeningCommand, resolveDimsCommand, setDiagonalCommand, OPENING_NAMES, setOpeningCommand, setOpeningOffsetCommand, type OpeningPatch, type OpeningKind, setRoomCommand, setWallCommand, setWallLengthCommand, splitWallCommand, type MoveEnd, type DrawWallOptions, type Command, type Floor, type Justify, type WallType } from '../core/model';
+import { SelectTool } from '../tools/selectTool';
+import { gridStep, type Viewport } from '../render/viewport';
+import { WallTool } from '../tools/wallTool';
+
+export type ToolName = 'select' | 'wall' | 'window' | 'door' | 'passage';
+const OPENING_TOOLS: Record<string, OpeningKind> = { window: 'window', door: 'door', passage: 'passage' };
+const KEY = 'pudorys.floor.v1';
+
+/** Stav aplikace. `rev` se zvýší po každé změně modelu/nástroje a překreslí plátno. */
+export class AppState {
+  history = new History(createFloor());
+  rev = $state(0);
+  view = $state<Viewport>({ scale: 0.08, ox: 120, oy: 120 });
+  tool = $state<ToolName>('wall');
+  wallType = $state<WallType>('exterior');
+  justify = $state<Justify>('inner');
+  snapGrid = $state(true);
+  fingerDraw = $state(false);
+  wall: WallTool;
+  select: SelectTool;
+  opening: OpeningTool;
+  /** Právě přepisovaná kóta délky zdi + napsané číslice. */
+  dimEdit = $state<{ wallId?: string; opening?: { id: string; field: OpeningField }; diag?: { a: string; b: string }; thick?: string; move: MoveEnd; typed: string } | null>(null);
+  /** Průvodce rozměry: zapnutý, index položky v seznamu, přeskočené klíče. */
+  wizard = $state<{ on: boolean; index: number; skipped: string[] }>({ on: false, index: 0, skipped: [] });
+  /** Průvodce právě prošel všechno (zobrazí se hláška). */
+  wizardDone = $state(false);
+  showClosure = $state(false);
+  showDims = $state(true);
+  /** kontextové menu (dlouhý stisk): poloha na obrazovce */
+  menu = $state<{ x: number; y: number } | null>(null);
+  /** světlý / tmavý režim (výchozí podle systému) */
+  theme = $state<'light' | 'dark'>((() => { try { const t = localStorage.getItem('pudorys.theme'); if (t === 'light' || t === 'dark') return t; } catch { /* ok */ } return typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; })());
+  setTheme(t: 'light' | 'dark'): void { this.theme = t; try { localStorage.setItem('pudorys.theme', t); } catch { /* ok */ } }
+  showExport = $state(false);
+  projectName = $state(localStorage.getItem('pudorys.name') ?? 'Půdorys');
+  setProjectName(n: string): void { this.projectName = n; try { localStorage.setItem('pudorys.name', n); } catch { /* ok */ } }
+
+  constructor() {
+    this.load();
+    this.select = new SelectTool({
+      floor: () => this.history.floor,
+      execute: (c: Command) => { this.history.execute(c); this.changed(); },
+      snapTol: () => 14 / this.view.scale,
+      grid: () => (this.snapGrid ? gridStep(this.view.scale) : 0),
+    });
+    this.opening = new OpeningTool({
+      floor: () => this.history.floor,
+      execute: (c: Command) => { this.history.execute(c); this.changed(); },
+      snapTol: () => 14 / this.view.scale,
+      grid: () => (this.snapGrid ? gridStep(this.view.scale) : 0),
+      onPlaced: (id: string) => { this.tool = 'select'; this.select.selection = { kind: 'opening', id }; this.touch(); },
+    });
+    this.wall = new WallTool({
+      floor: () => this.history.floor,
+      execute: (c: Command) => { this.history.execute(c); this.changed(); },
+      snapTol: () => 14 / this.view.scale,
+      grid: () => (this.snapGrid ? gridStep(this.view.scale) : 0),
+      options: (): DrawWallOptions => ({ type: this.wallType, justify: this.justify }),
+    });
+    this.wall.unit = 10; // zadávání v centimetrech
+  }
+
+  get isOpeningTool(): boolean { return this.tool in OPENING_TOOLS; }
+  get selectedOpening() {
+    const s = this.selection;
+    const o = s?.kind === 'opening' ? this.floor.openings.find((x) => x.id === s.id) : undefined;
+    return o ? { ...o, offset: { ...o.offset }, width: { ...o.width } } : null;
+  }
+  /** true = do místnosti, false = ven, null = nelze určit */
+  get selectedSwingInside(): boolean | null { const o = this.selectedOpening; return o ? swingsIntoRoom(this.floor, o.id) : null; }
+  get selectedOpeningProblems(): string[] {
+    const o = this.selectedOpening;
+    return o ? computeOpenings(this.floor).find((g) => g.id === o.id)?.problems ?? [] : [];
+  }
+  setOpening(p: OpeningPatch): void {
+    const o = this.selectedOpening; if (!o) return;
+    this.history.execute(setOpeningCommand(this.floor, o.id, p)); this.changed();
+  }
+  deleteOpening(): void {
+    const o = this.selectedOpening; if (!o) return;
+    this.history.execute(deleteOpeningCommand(this.floor, o.id)); this.select.selection = null; this.dimEdit = null; this.changed();
+  }
+  openOpeningDim(id: string, field: OpeningField): void { this.dimEdit = { opening: { id, field }, move: 'b', typed: '' }; this.touch(); }
+  /** Aktuální výběr (rev čte kvůli reaktivitě). */
+  get selection(): Hit | null { void this.rev; return this.select.validSelection(); }
+  /** Kopie (ne živý objekt modelu), aby se komponenty po změně uvnitř zdi překreslily. */
+  get selectedWall() {
+    const s = this.selection;
+    const w = s?.kind === 'wall' ? this.floor.walls.find((x) => x.id === s.id) : undefined;
+    return w ? { ...w, thickness: { ...w.thickness } } : null;
+  }
+  get selectedLength(): number { const w = this.selectedWall; return w ? wallLength(this.floor, w.id) : 0; }
+  get selectedRoom() {
+    const s = this.selection;
+    if (s?.kind !== 'room' || !s.at) return null;
+    const r = namedRoomAt(this.floor, s.at);
+    return r ? { at: s.at, area: r.area, perimeter: r.perimeter, name: r.record?.name ?? '', type: r.record?.type ?? '', height: r.record?.height ?? null } : null;
+  }
+  setRoom(p: { name?: string; type?: string; height?: number }): void {
+    const s = this.selection; if (s?.kind !== 'room' || !s.at) return;
+    this.history.execute(setRoomCommand(this.floor, s.at, p)); this.changed();
+  }
+  // ------------------------------------------------------------ přepisování kót
+
+  /** Po klepnutí v nástroji Výběr: otevře/zavře přepisování kóty. */
+  syncDim(): void {
+    const id = this.select.dimHit, od = this.select.openingDimHit;
+    this.wizard.on = false;
+    if (id?.startsWith('diag:')) { const [, x, y] = id.split(':'); this.openDiag(x!, y!); }
+    else if (id) this.openDim(id);
+    else if (od) this.openOpeningDim(od.id, od.field);
+    else this.dimEdit = null;
+  }
+  openDim(wallId: string, move: MoveEnd = this.dimEdit?.move ?? 'b'): void { this.dimEdit = { wallId, move, typed: '' }; this.touch(); }
+  openDiag(a: string, b: string): void { this.dimEdit = { diag: { a, b }, move: 'both', typed: '' }; this.touch(); }
+  cancelDim(): void { this.dimEdit = null; this.wizard.on = false; this.touch(); }
+  setDimMove(m: MoveEnd): void { if (this.dimEdit) this.dimEdit = { ...this.dimEdit, move: m }; }
+  dimKey(k: string): void {
+    const d = this.dimEdit; if (!d) return;
+    if (/^\d$/.test(k) || k === ',') this.dimEdit = { ...d, typed: typeCm(d.typed, k) };
+    else if (k === '⌫') this.dimEdit = { ...d, typed: d.typed.slice(0, -1) };
+    else if (k === 'OK') this.commitDim();
+    else if (k === 'NEXT') { if (this.wizard.on) this.wizardSkip(); else this.nextDim(); }
+    else if (k === 'PREV') this.wizardPrev();
+    else if (k === 'ESC') { this.cancelDim(); return; }
+    this.touch();
+  }
+  /** Text výzvy nad klávesnicí podle toho, co se právě píše. */
+  get dimPrompt(): string {
+    const d = this.dimEdit; if (!d) return '';
+    if (d.opening) {
+      const o = this.floor.openings.find((x) => x.id === d.opening!.id);
+      return (o ? OPENING_NAMES[o.kind] + ' ' + o.id : 'Otvor') + ' – ' + { offA: 'od rohu A', width: 'šířka', offB: 'od rohu B' }[d.opening.field] + ': napište cm';
+    }
+    if (d.diag) return 'Úhlopříčka ' + d.diag.a + '–' + d.diag.b + ': napište cm';
+    if (d.thick) return 'Zeď ' + d.thick + ' – tloušťka: napište cm';
+    return 'Zeď ' + d.wallId + ': napište délku v cm';
+  }
+  private nextDim(): void {
+    const d = this.dimEdit; if (!d) return;
+    if (d.opening) {
+      const order: OpeningField[] = ['offA', 'width', 'offB'];
+      const next = order[(order.indexOf(d.opening.field) + 1) % order.length]!;
+      this.dimEdit = { ...d, opening: { id: d.opening.id, field: next }, typed: '' };
+      return;
+    }
+    if (!d.wallId) { this.dimEdit = null; return; }
+    const ws = this.floor.walls; if (!ws.length) return;
+    const i = ws.findIndex((w) => w.id === d.wallId);
+    const next = ws[(i + 1) % ws.length]!;
+    this.select.selection = { kind: 'wall', id: next.id };
+    this.dimEdit = { wallId: next.id, move: d.move, typed: '' };
+  }
+  private commitDim(): void {
+    const d = this.dimEdit; if (!d) return;
+    const v = parseCm(d.typed);
+    if (d.opening) {
+      const { id, field } = d.opening;
+      if (field === 'width' ? !(v >= 1) : !(v >= 0)) return;
+      this.history.execute(field === 'width' ? setOpeningCommand(this.floor, id, { width: v }) : setOpeningOffsetCommand(this.floor, id, field === 'offA' ? 'a' : 'b', v));
+      this.changed();
+      if (this.wizard.on) { this.wizardAdvance(); return; }
+      if (field === 'offA') this.nextDim(); else this.dimEdit = null; // od A → šířka → hotovo
+      this.touch();
+      return;
+    }
+    if (d.diag) {
+      if (!(v >= 1)) return;
+      this.history.execute(setDiagonalCommand(this.floor, d.diag.a, d.diag.b, v, 'both'));
+      this.changed();
+      if (this.wizard.on) this.wizardAdvance(); else this.dimEdit = null;
+      return;
+    }
+    if (d.thick) {
+      if (!(v >= 20)) return;
+      this.history.execute(setWallCommand(this.floor, d.thick, { thickness: v }));
+      this.changed();
+      if (this.wizard.on) this.wizardAdvance(); else this.dimEdit = null;
+      return;
+    }
+    if (!(v >= 1) || !d.wallId) return;
+    this.history.execute(setWallLengthCommand(this.floor, d.wallId, v, d.move));
+    this.changed();
+    if (this.wizard.on) { this.wizardAdvance(); return; }
+    this.nextDim(); // rovnou další zeď
+  }
+
+  // ------------------------------------------------------------ průvodce rozměry (průchod 2)
+
+  private itemsCache: { rev: number; items: WizardItem[] } | null = null;
+  /** Všechny měřitelné věci v pořadí místnost po místnosti (přepočítá se po každé změně). */
+  get wizardItems(): WizardItem[] {
+    if (!this.itemsCache || this.itemsCache.rev !== this.rev) this.itemsCache = { rev: this.rev, items: buildWizardItems(this.floor) };
+    return this.itemsCache.items;
+  }
+  get wizardCurrent(): WizardItem | null { return this.wizard.on ? this.wizardItems[this.wizard.index] ?? null : null; }
+  get wizardProgress() { return wizardProgress(this.wizardItems); }
+  /** Co ještě není změřeno (vč. přeskočených) – seznam „chybí“. */
+  get wizardMissing(): { item: WizardItem; index: number; skipped: boolean }[] {
+    return this.wizardItems.map((item, index) => ({ item, index, skipped: this.wizard.skipped.includes(item.key) })).filter((x) => !x.item.done);
+  }
+  startWizard(): void {
+    this.setTool('select');
+    this.wizard.skipped = [];
+    this.wizard.on = true;
+    const items = this.wizardItems;
+    const first = items.findIndex((i) => !i.done);
+    this.wizardGo(first < 0 ? 0 : first);
+  }
+  exitWizard(): void { this.wizard.on = false; this.dimEdit = null; this.select.selection = null; this.touch(); }
+  /** Přepne přepisování na položku seznamu. */
+  wizardGo(index: number): void {
+    const items = this.wizardItems;
+    const it = items[index];
+    if (!it) { this.exitWizard(); return; }
+    this.wizard.index = index;
+    const move = this.dimEdit?.move ?? 'both';
+    if (it.type === 'wall' && it.wallId) { this.select.selection = { kind: 'wall', id: it.wallId }; this.dimEdit = { wallId: it.wallId, move, typed: '' }; }
+    else if (it.type === 'thickness' && it.wallId) { this.select.selection = { kind: 'wall', id: it.wallId }; this.dimEdit = { thick: it.wallId, move, typed: '' }; }
+    else if (it.type === 'diag' && it.a && it.b) { this.select.selection = null; this.dimEdit = { diag: { a: it.a, b: it.b }, move, typed: '' }; }
+    else if (it.openingId) { this.select.selection = { kind: 'opening', id: it.openingId }; this.dimEdit = { opening: { id: it.openingId, field: it.type === 'offset' ? 'offA' : 'width' }, move, typed: '' }; }
+    this.touch();
+  }
+  /** Další nezměřená, nepřeskočená položka za aktuální (dokola); po poslední skončí. */
+  private wizardAdvance(): void {
+    const items = this.wizardItems, n = items.length;
+    for (let k = 1; k <= n; k++) {
+      const i = (this.wizard.index + k) % n;
+      const it = items[i]!;
+      if (!it.done && !this.wizard.skipped.includes(it.key)) { this.wizardGo(i); return; }
+    }
+    this.wizardDone = true;
+    this.exitWizard();
+  }
+  wizardSkip(): void {
+    const it = this.wizardCurrent; if (!it) return;
+    if (!this.wizard.skipped.includes(it.key)) this.wizard.skipped = [...this.wizard.skipped, it.key];
+    this.wizardAdvance();
+  }
+  wizardPrev(): void {
+    if (!this.wizard.on) return;
+    const n = this.wizardItems.length; if (!n) return;
+    this.wizardGo((this.wizard.index - 1 + n) % n);
+  }
+
+  // ------------------------------------------------------------ kontrola uzávěru
+
+  private issuesCache: { rev: number; issues: ClosureIssue[] } | null = null;
+  get closureIssues(): ClosureIssue[] {
+    if (!this.issuesCache || this.issuesCache.rev !== this.rev) this.issuesCache = { rev: this.rev, issues: checkClosure(this.floor) };
+    return this.issuesCache.issues;
+  }
+  /** Rozpustí nesoulad (chyba se rozdělí po obvodu / kóta dostane hodnotu z výkresu). */
+  resolveIssue(i: ClosureIssue): void {
+    if (!i.fix) return;
+    this.history.execute(resolveDimsCommand(this.floor, i.fix)); this.changed();
+  }
+  /** Přeměřit: otevře kótu, která nesoulad způsobila. */
+  remeasureIssue(i: ClosureIssue): void {
+    this.wizard.on = false; this.tool = 'select'; this.showClosure = false;
+    const d = i.dimId ? this.floor.dimensions.find((x) => x.id === i.dimId) : undefined;
+    if (d?.kind === 'diagonal') { this.openDiag(d.refs[0]!, d.refs[1]!); return; }
+    const wall = d?.refs[0] ?? i.wallIds?.[0] ?? i.wallId;
+    if (wall) { this.select.selection = { kind: 'wall', id: wall }; this.openDim(wall, 'both'); }
+  }
+
+  setTool(t: ToolName): void {
+    this.dimEdit = null; this.wizard.on = false; this.opening.cancel();
+    if (t in OPENING_TOOLS) this.opening.kind = OPENING_TOOLS[t]!; this.wall.finish(); this.select.cancel(); this.tool = t; this.touch(); }
+  setWall(p: { thickness?: number; justify?: Justify; type?: WallType }): void {
+    const w = this.selectedWall; if (!w) return;
+    this.history.execute(setWallCommand(this.floor, w.id, p)); this.changed();
+  }
+  splitSelected(): void { const w = this.selectedWall; if (!w) return; this.history.execute(splitWallCommand(this.floor, w.id)); this.changed(); }
+  deleteSelected(): void { const w = this.selectedWall; if (!w) return; this.history.execute(deleteWallCommand(this.floor, w.id)); this.select.selection = null; this.changed(); }
+  get floor(): Floor { return this.history.floor; }
+  touch(): void { this.rev++; }
+  changed(): void { this.rev++; this.save(); }
+  undo(): void { this.wall.finish(); this.select.cancel(); if (this.history.undo()) this.changed(); }
+  redo(): void { this.wall.finish(); this.select.cancel(); if (this.history.redo()) this.changed(); }
+  replaceFloor(f: Floor): void { this.select.selection = null; this.history = new History(f); this.wall.finish(); this.changed(); }
+  clear(): void { this.select.selection = null; this.history = new History(createFloor()); this.wall.finish(); this.changed(); }
+
+  private save(): void { try { localStorage.setItem(KEY, JSON.stringify(this.history.floor)); } catch { /* bez úložiště */ } }
+  private load(): void {
+    try {
+      const s = localStorage.getItem(KEY);
+      if (s) this.history = new History(JSON.parse(s) as Floor);
+    } catch { /* poškozená data se ignorují */ }
+  }
+}
