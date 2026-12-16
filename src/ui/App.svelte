@@ -15,6 +15,7 @@
   import type { WallType, Justify } from '../core/model';
   import { exportJson, parseProject, saveFile } from './files';
   import { updater, APP_VERSION } from './update.svelte';
+  import { CHANGELOG } from './changelog';
 
   const app = new AppState();
   if (import.meta.env.DEV) (window as unknown as { __app: AppState }).__app = app;
@@ -24,6 +25,9 @@
 
   let fileInput: HTMLInputElement;
   let projectMenu = $state(false);
+  // „Co je nového“: po aktualizaci se ukáže jednou, jinak z menu projektu.
+  const latest = CHANGELOG[0]?.v ?? '';
+  let showNews = $state((() => { try { const seen = localStorage.getItem('pudorys.seenVersion'); localStorage.setItem('pudorys.seenVersion', latest); return seen !== null && seen !== latest; } catch { return false; } })());
   let confirmClear = $state(false);
   let emptyHidden = $state(false);
   function clearAsk() {
@@ -156,6 +160,7 @@
       <button onclick={() => { projectMenu = false; fileInput.click(); }}><span class="ic"><Icon name="file" size={22} /></span>Otevřít soubor</button>
       <button onclick={() => app.setTheme(app.theme === 'dark' ? 'light' : 'dark')}><span class="ic"><Icon name={app.theme === 'dark' ? 'sun' : 'moon'} size={22} /></span>{app.theme === 'dark' ? 'Světlý režim' : 'Tmavý režim'}</button>
       <button onclick={checkUpdate} disabled={updater.checking}><span class="ic"><Icon name="info" size={22} /></span>Zkontrolovat aktualizace</button>
+      <button onclick={() => { projectMenu = false; showNews = true; }}><span class="ic"><Icon name="text" size={22} /></span>Co je nového</button>
       <div class="ver">Verze {APP_VERSION}</div>
       <hr />
       <button class="danger" onclick={clearAsk}><span class="ic"><Icon name="trash" size={22} /></span>{confirmClear ? 'Opravdu smazat vše?' : 'Nový projekt'}</button>
@@ -242,6 +247,18 @@
         idle={app.justify === 'inner' ? 'Čára = vnitřní líc, zeď roste ven z místnosti' : app.justify === 'outer' ? 'Čára = vnější líc, zeď roste dovnitř' : 'Čára = osa zdi'} />
     {/if}
   </div>
+
+  {#if showNews}
+    <div class="scrim" role="presentation" style="z-index:30" onpointerdown={(e) => { if (e.target === e.currentTarget) showNews = false; }}>
+      <div class="dialog" role="dialog" tabindex="-1" aria-label="Co je nového">
+        <header><h2>Co je nového</h2><button class="btn icon ghost" aria-label="Zavřít" onclick={() => (showNews = false)}><Icon name="x" /></button></header>
+        {#each CHANGELOG as r}
+          <div class="sect"><div class="label">Verze {r.v} · {r.date}</div><ul class="news">{#each r.items as it}<li>{it}</li>{/each}</ul></div>
+        {/each}
+        <footer><button class="btn primary" onclick={() => (showNews = false)}>Rozumím</button></footer>
+      </div>
+    </div>
+  {/if}
 
   {#if updater.ready}
     <div class="toast-pos upd"><div class="toast ok" role="status"><Icon name="check" size={22} /><span>Je tu nová verze aplikace</span><button class="btn primary" onclick={() => updater.reload()}>Aktualizovat</button></div></div>
