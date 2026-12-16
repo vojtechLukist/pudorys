@@ -4,9 +4,9 @@ import type { OpeningPreview } from '../tools/openingTool';
 import type { ClosureIssue } from '../core/solver/closure';
 import { namedRooms } from '../core/geometry/rooms';
 import { computeWallGeometry } from '../core/geometry/walls';
-import { areaByBand, belowPieces, contourSegments, ridgeSegments, roofMarker } from '../core/geometry/roof';
+import { areaByBand, belowPieces, contourSegments, dormerPoly, obstaclePoly, ridgeSegments, roofMarker, roofWindowGeom } from '../core/geometry/roof';
 import { centroid, type Pt } from '../core/geometry/vec';
-import { DEFAULT_HEIGHT_CONTOURS, type Floor, type Wall } from '../core/model/types';
+import { DEFAULT_HEIGHT_CONTOURS, OBSTACLE_NAMES, type Floor, type Wall } from '../core/model/types';
 import type { Hit } from '../core/geometry/hit';
 import type { WallPreview } from '../tools/wallTool';
 import { fmtCm } from '../core/units';
@@ -122,6 +122,7 @@ export function drawFloor(ctx: CanvasRenderingContext2D, w: number, h: number, f
   if (o.showDims !== false) drawDims(ctx, floor, v, o, t);
   drawExtras(ctx, floor, v, o, t);
   drawRoofPlanes(ctx, floor, v, o, t);
+  if (o.roofView !== false) drawAttic(ctx, floor, v, o, t);
 
   const sel = o.selection;
   if (sel) {
@@ -466,6 +467,45 @@ function drawRoofHeights(ctx: CanvasRenderingContext2D, floor: Floor, rooms: Pt[
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]);
       if (Math.hypot(b.x - a.x, b.y - a.y) > 90) textHalo(ctx, 'hřeben ' + fmtMeters(r.h), a.x + (b.x - a.x) * 0.2, a.y + (b.y - a.y) * 0.2 - 6, t.ink, t, false);
     }
+  }
+}
+
+/** Střešní okna (průmět s křížem), vikýře (obrys) a překážky (sloupek, vaznice, kleština, komín). */
+function drawAttic(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport, o: DrawOpts, t: PlanTheme): void {
+  const S = (p: Pt) => toScreen(v, p);
+  const poly = (pts: Pt[]) => { ctx.beginPath(); pts.map(S).forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); };
+  const isSel = (kind: string, id: string) => o.selection?.kind === kind && o.selection.id === id;
+  const center = (pts: Pt[]) => S({ x: pts.reduce((s, q) => s + q.x, 0) / pts.length, y: pts.reduce((s, q) => s + q.y, 0) / pts.length });
+  const est = (m: { status: string }) => m.status === 'estimated';
+  for (const d of floor.dormers ?? []) {
+    const q = dormerPoly(floor, d); if (!q) continue;
+    const on = isSel('dormer', d.id), e = est(d.width) || est(d.offset);
+    poly(q); ctx.save(); ctx.globalAlpha = 0.1; ctx.fillStyle = t.select; ctx.fill(); ctx.restore();
+    ctx.lineWidth = on ? 3 : 2; ctx.strokeStyle = on ? t.select : e ? t.dimEstLine : t.ink; ctx.stroke();
+    const c = center(q), txt = 'vikýř h ' + fmtMeters(d.ceilingHeight);
+    if (on) accentPill(ctx, c.x, c.y, txt, t, 13); else textHalo(ctx, txt, c.x, c.y + 4, e ? t.dimEst : t.ink, t, e);
+  }
+  for (const r of floor.roofOpenings ?? []) {
+    const g = roofWindowGeom(floor, r); if (!g) continue;
+    const on = isSel('roofOpening', r.id), e = est(r.width) || est(r.lengthOnSlope) || est(r.sillHeight);
+    const col = on ? t.select : e ? t.dimEstLine : t.glass;
+    poly(g.poly); ctx.save(); ctx.globalAlpha = 0.18; ctx.fillStyle = t.glass; ctx.fill(); ctx.restore();
+    ctx.lineWidth = on ? 3 : 1.75; ctx.strokeStyle = col; ctx.stroke();
+    const pts = g.poly.map(S);
+    ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pts[0]!.x, pts[0]!.y); ctx.lineTo(pts[2]!.x, pts[2]!.y); ctx.moveTo(pts[1]!.x, pts[1]!.y); ctx.lineTo(pts[3]!.x, pts[3]!.y); ctx.stroke();
+    const c = center(g.poly), txt = (e ? '~' : '') + fmtCm(r.width.value) + '×' + fmtCm(r.lengthOnSlope.value) + ' · h ' + fmtMeters(g.sill);
+    if (on) accentPill(ctx, c.x, c.y - 26, txt, t, 12); else textHalo(ctx, txt, c.x, c.y - 24, e ? t.dimEst : t.dim, t, e);
+  }
+  for (const ob of floor.obstacles ?? []) {
+    const q = obstaclePoly(ob), on = isSel('obstacle', ob.id), beam = ob.kind === 'purlin' || ob.kind === 'tie';
+    poly(q);
+    ctx.save(); ctx.globalAlpha = beam ? 0.12 : 0.55; ctx.fillStyle = ob.kind === 'chimney' ? t.wall : t.hatch; ctx.fill(); ctx.restore();
+    ctx.lineWidth = on ? 3 : 1.5; ctx.strokeStyle = on ? t.select : t.ink; ctx.setLineDash(beam ? [8, 4] : []); ctx.stroke(); ctx.setLineDash([]);
+    const pts = q.map(S);
+    if (ob.kind === 'post' || ob.kind === 'chimney') { ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pts[0]!.x, pts[0]!.y); ctx.lineTo(pts[2]!.x, pts[2]!.y); ctx.moveTo(pts[1]!.x, pts[1]!.y); ctx.lineTo(pts[3]!.x, pts[3]!.y); ctx.stroke(); }
+    const c = center(q), name = OBSTACLE_NAMES[ob.kind].toLowerCase() + (beam && ob.h !== null ? ' od ' + fmtMeters(ob.h) : '');
+    const big = Math.max(Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y), Math.hypot(pts[2]!.x - pts[1]!.x, pts[2]!.y - pts[1]!.y)) > 60;
+    if (on) accentPill(ctx, c.x, c.y - 24, name, t, 12); else if (big) textHalo(ctx, name, c.x, c.y - 8, t.ink, t, false);
   }
 }
 

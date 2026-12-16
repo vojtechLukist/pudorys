@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { History, addRoofPlaneCommand, createFloor, drawWallCommand, setFloorCommand, normalizeFloor, patchRoofPlaneCommand, removeRoofPlaneCommand, type Floor, type RoofPlane, type Wall } from '../model';
+import { History, addPartCommand, patchPartCommand, removePartCommand, addRoofPlaneCommand, createFloor, drawWallCommand, setFloorCommand, normalizeFloor, patchRoofPlaneCommand, removeRoofPlaneCommand, type Dormer, type Floor, type Obstacle, type RoofPlane, type Wall } from '../model';
 import { buildWizardItems } from '../solver/wizard';
 import { checkClosure } from '../solver/closure';
 import { detectRooms } from './rooms';
-import { areaBelow, belowPieces, ridgeSegments, areaByBand, contourSegments, distFromEave, heightAt, hitRoof, roofFromWall, roofMarker, measureMismatch, pitchFromMeasure, planeHeightAt, wallTopProfile } from './roof';
+import { hitAttic, obstaclePoly, planeAtPoint, roofWindowGeom, areaBelow, belowPieces, ridgeSegments, areaByBand, contourSegments, distFromEave, heightAt, hitRoof, roofFromWall, roofMarker, measureMismatch, pitchFromMeasure, planeHeightAt, wallTopProfile } from './roof';
 import { signedArea, type Pt } from './vec';
 
 // Místnost 6000 × 5000, osa y dolů. Rovina 45° (tan = 1), pata ve výšce 1000.
@@ -305,5 +305,102 @@ describe('hřeben a kusy pod hranicí', () => {
     const sum = belowPieces(f, ROOM, 1500).reduce((s, p) => s + Math.abs(signedArea(p)), 0) / 1e6;
     expect(sum).toBeCloseTo(areaBelow(f, ROOM, 1500), 9);
     expect(sum).toBeCloseTo(5.25, 6);
+  });
+});
+
+describe('vikýř, střešní okno, překážky', () => {
+  const dormer = (extra: Partial<Dormer> = {}): Dormer => ({ id: 'dm1', plane: 'rp1', offset: m(2000), width: m(2000), setback: 1000, depth: 1500, ceilingHeight: 2300, ...extra });
+  const withDormer = (d: Dormer = dormer()) => floorWith([north()], { dormers: [d] });
+
+  it('uvnitř vikýře platí jeho strop místo roviny', () => {
+    const f = withDormer();
+    expect(heightAt(f, { x: 3000, y: 1200 })).toBe(2300); // rovina by dala 2200
+    expect(heightAt(f, { x: 3000, y: 2000 })).toBe(2300); // rovina by dala 3000 a strop 2500
+    expect(heightAt(f, { x: 1000, y: 1200 })).toBeCloseTo(2200, 6); // mimo vikýř beze změny
+    expect(heightAt(floorWith([north()], { dormers: [dormer({ ceilingHeight: 2900 })] }), { x: 3000, y: 2000 })).toBe(2500); // rovný strop platí i ve vikýři
+  });
+
+  it('plochy pod hranicí sedí s hrubým vzorkováním výšky (vikýř, valba, rovný strop v části)', () => {
+    const floors = [
+      withDormer(),
+      floorWith([north(), west()], { dormers: [dormer({ plane: 'rp1' })] }),
+      floorWith([north(), south()], { noFlatCeiling: true, dormers: [dormer({ offset: m(500), setback: 200, depth: 1000, ceilingHeight: 1900 })] }),
+    ];
+    for (const f of floors) {
+      for (const k of [1200, 1500, 2200, 2400, 2700]) {
+        let n = 0; const st = 25;
+        for (let x = st / 2; x < 6000; x += st) for (let y = st / 2; y < 5000; y += st) if (heightAt(f, { x, y }) < k) n++;
+        expect(areaBelow(f, ROOM, k)).toBeCloseTo((n * st * st) / 1e6, 1);
+      }
+    }
+  });
+
+  it('vrstevnice vikýřem přerušená', () => {
+    const f = withDormer(dormer({ setback: 0 }));
+    const s = contourSegments(f, 1500, ROOM);
+    expect(s.length).toBe(2);
+    const xs = s.map((q) => [Math.min(q.a.x, q.b.x), Math.max(q.a.x, q.b.x)]).sort((a, b) => a[0]! - b[0]!);
+    expect(xs[0]![1]).toBeCloseTo(2000, 6);
+    expect(xs[1]![0]).toBeCloseTo(4000, 6);
+  });
+
+  it('střešní okno: průmět a výšky hran', () => {
+    const f = floorWith([north()], { roofOpenings: [{ id: 'ro1', plane: 'rp1', kind: 'roofWindow', offset: m(2000), width: m(780), lengthOnSlope: m(1180), sillHeight: m(1400) }] });
+    const g = roofWindowGeom(f, f.roofOpenings![0]!)!;
+    expect(g.sill).toBe(1400);
+    expect(g.top).toBe(Math.round(1400 + 1180 * Math.SQRT1_2));
+    expect(g.poly[0]!.x).toBeCloseTo(2000, 6); expect(g.poly[0]!.y).toBeCloseTo(400, 6);
+    expect(g.poly[2]!.x).toBeCloseTo(2780, 6);
+    expect(g.poly[2]!.y).toBeCloseTo(400 + 1180 * Math.SQRT1_2, 6);
+  });
+
+  it('překážka: otočený obdélník a nalezení roviny pod bodem', () => {
+    const q = obstaclePoly({ id: 'ob1', kind: 'tie', x: 1000, y: 1000, w: 400, d: 100, rotation: 90, h: 2000 });
+    expect(q.map((p) => [Math.round(p.x), Math.round(p.y)])).toEqual([[1050, 800], [1050, 1200], [950, 1200], [950, 800]]);
+    expect(planeAtPoint(floorWith([north(), south()]), { x: 3000, y: 4500 })!.id).toBe('rp2');
+    expect(planeAtPoint(floorWith([]), { x: 1, y: 1 })).toBeNull();
+  });
+
+  it('smazání roviny smaže její okna a vikýře, Zpět je vrátí', () => {
+    const f = floorWith([north(), south()], {
+      dormers: [dormer()],
+      roofOpenings: [{ id: 'ro1', plane: 'rp1', kind: 'roofWindow', offset: m(0), width: m(780), lengthOnSlope: m(1180), sillHeight: m(900) }, { id: 'ro2', plane: 'rp2', kind: 'roofWindow', offset: m(0), width: m(780), lengthOnSlope: m(1180), sillHeight: m(900) }],
+    });
+    const h = new History(f);
+    h.execute(removeRoofPlaneCommand(h.floor, 'rp1'));
+    expect(h.floor.roofPlanes!.map((p) => p.id)).toEqual(['rp2']);
+    expect(h.floor.dormers).toEqual([]);
+    expect(h.floor.roofOpenings!.map((r) => r.id)).toEqual(['ro2']);
+    h.undo();
+    expect(h.floor.roofPlanes!.map((p) => p.id)).toEqual(['rp1', 'rp2']);
+    expect(h.floor.dormers).toHaveLength(1);
+    expect(h.floor.roofOpenings!.map((r) => r.id)).toEqual(['ro1', 'ro2']);
+  });
+
+  it('příkazy pro okno, vikýř a překážku (undo/redo, id)', () => {
+    const h = new History(normalizeFloor(createFloor()));
+    h.execute(addPartCommand<Obstacle>(h.floor, 'obstacles', { kind: 'post', x: 1, y: 2, w: 140, d: 140, rotation: 0, h: null }, 'Přidat sloupek'));
+    h.execute(addPartCommand<Obstacle>(h.floor, 'obstacles', { kind: 'post', x: 5, y: 6, w: 140, d: 140, rotation: 0, h: null }, 'Přidat sloupek'));
+    expect(h.floor.obstacles!.map((o) => o.id)).toEqual(['ob1', 'ob2']);
+    h.execute(patchPartCommand(h.floor, 'obstacles', 'ob1', { x: 99 }, 'Úprava'));
+    expect(h.floor.obstacles![0]!.x).toBe(99);
+    h.execute(removePartCommand(h.floor, 'obstacles', 'ob1', 'Smazat'));
+    expect(h.floor.obstacles!.map((o) => o.id)).toEqual(['ob2']);
+    h.undo(); h.undo();
+    expect(h.floor.obstacles![0]).toMatchObject({ id: 'ob1', x: 1 });
+  });
+});
+
+describe('výběr prvků podkroví klepnutím', () => {
+  it('překážka a okno uvnitř, vikýř u obrysu, jinak nic', () => {
+    const f = floorWith([north()], {
+      obstacles: [{ id: 'ob1', kind: 'post', x: 500, y: 4000, w: 140, d: 140, rotation: 0, h: null }],
+      roofOpenings: [{ id: 'ro1', plane: 'rp1', kind: 'roofWindow', offset: m(2000), width: m(780), lengthOnSlope: m(1180), sillHeight: m(1400) }],
+      dormers: [{ id: 'dm1', plane: 'rp1', offset: m(3500), width: m(1500), setback: 0, depth: 1500, ceilingHeight: 2200 }],
+    });
+    expect(hitAttic(f, { x: 500, y: 4000 }, 100)).toEqual({ kind: 'obstacle', id: 'ob1' });
+    expect(hitAttic(f, { x: 2400, y: 800 }, 100)).toEqual({ kind: 'roofOpening', id: 'ro1' });
+    expect(hitAttic(f, { x: 3500, y: 700 }, 100)).toEqual({ kind: 'dormer', id: 'dm1' }); // na hraně
+    expect(hitAttic(f, { x: 4250, y: 700 }, 100)).toBeNull(); // uvnitř vikýře se vybírá místnost
   });
 });

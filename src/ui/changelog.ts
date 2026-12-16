@@ -2,6 +2,12 @@
 export interface Release { v: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
+  { v: '0.4.0', date: '2026-12-16', items: [
+    'Nový nástroj „Okno, vikýř, překážka“: střešní okno a vikýř se vloží na šikminu pod prstem, sloupek, vaznice, kleština a komín kamkoli.',
+    'Vikýř vyřízne šikminu a uvnitř platí jeho strop; výšky, vrstevnice a plochy to zohledňují.',
+    'Střešní okno se kreslí jako průmět do půdorysu, spodní a horní hrana se dopočítá. Průvodce rozměry se ptá na jeho polohu, šířku, délku a výšku spodní hrany.',
+    'Smazání šikminy smaže i její okna a vikýře (Zpět je vrátí).',
+  ] },
   { v: '0.3.0', date: '2026-12-16', items: [
     'Podkroví v půdorysu: čárkované vrstevnice výšek 1,20 / 1,50 / 2,20 m, nízká zóna pod první hranicí je podbarvená a šrafovaná, hřeben je čerchovaně se svou výškou.',
     'U místnosti je vedle celkové plochy i plocha po pásmech výšky.',

@@ -80,6 +80,9 @@
   }
   const local = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const world = (e: PointerEvent) => toWorld(app.view, local(e));
+  /** nástroje Šikmina a Prvky podkroví: klepnutí vkládá */
+  const placing = () => app.tool === 'roof' || app.tool === 'attic';
+  const place = (p: { x: number; y: number }) => { if (app.tool === 'roof') app.roofTap(p); else app.atticTap(p); };
   const drawsWith = (e: PointerEvent) => app.mode === 'plan' && app.tool === 'wall' && (e.pointerType !== 'touch' || app.fingerDraw);
 
   function onDown(e: PointerEvent) {
@@ -103,7 +106,7 @@
     }
     if ((e.button !== 0 && e.pointerType === 'mouse') || app.mode === 'planner') { gesture = null; touches.set(-1, local(e)); return; }
     if (app.tool === 'wall') { drawingId = e.pointerId; app.wall.down(world(e)); app.touch(); }
-    else if (app.tool === 'roof') { selDrag = e.pointerId; }
+    else if (placing()) { selDrag = e.pointerId; }
     else if (app.isOpeningTool) { app.opening.move(world(e)); app.touch(); selDrag = e.pointerId; }
     else { selDrag = e.pointerId; app.select.down(world(e)); app.syncDim(); app.touch(); armLong(e); }
   }
@@ -161,7 +164,7 @@
           if (gesture.maxFingers === 2) app.undo();
           else if (gesture.maxFingers === 3) app.redo();
           else if (app.mode !== 'plan') { if (gesture.maxFingers === 1) { app.pl.down(world(e)); app.syncFDim(); app.pl.up(); app.touch(); } }
-          else if (gesture.maxFingers === 1 && app.tool === 'roof') { app.roofTap(world(e)); }
+          else if (gesture.maxFingers === 1 && placing()) { place(world(e)); }
           else if (gesture.maxFingers === 1 && app.isOpeningTool) { app.opening.up(world(e)); app.touch(); }
           else if (gesture.maxFingers === 1 && app.tool === 'select') { app.select.pick(world(e)); app.syncDim(); app.touch(); }
         }
@@ -177,7 +180,7 @@
     } else if (selDrag === e.pointerId) {
       selDrag = null;
       if (app.mode === 'planner') { app.pl.up(); app.touch(); return; }
-      if (app.tool === 'roof') app.roofTap(world(e)); else if (app.isOpeningTool) app.opening.up(world(e)); else app.select.up(world(e));
+      if (placing()) place(world(e)); else if (app.isOpeningTool) app.opening.up(world(e)); else app.select.up(world(e));
       app.touch();
     } else touches.delete(e.pointerId);
   }

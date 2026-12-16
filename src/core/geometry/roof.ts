@@ -1,9 +1,9 @@
 // Podkroví (PODKROVI.md §8): světlá výška, vrstevnice, plochy pásem, horní hrana zdi, výpočet sklonu.
 // Vše se dopočítává z `floor.roofPlanes` a nikdy se neukládá. Bez rovin platí jen rovný strop.
-import { DEFAULT_HEIGHT_CONTOURS, type Floor, type RoofMeasure, type RoofPlane, type Wall } from '../model/types';
+import { DEFAULT_HEIGHT_CONTOURS, type Dormer, type Floor, type Obstacle, type RoofMeasure, type RoofOpening, type RoofPlane, type Wall } from '../model/types';
 import { detectRooms } from './rooms';
 import { computeWallGeometry } from './walls';
-import { dot, norm, perp, pointInPolygon, segmentIntersection, signedArea, sub, type Pt } from './vec';
+import { distToSegment, dot, norm, perp, pointInPolygon, segmentIntersection, signedArea, sub, type Pt } from './vec';
 
 const EPS = 1e-6;
 const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -41,11 +41,84 @@ function flatCeilingAt(floor: Floor, x: Pt): boolean {
  */
 export function heightAt(floor: Floor, x: Pt): number {
   let h = flatCeilingAt(floor, x) ? floor.ceilingHeight : Infinity;
+  // uvnitř vikýře se roviny nepočítají, platí jeho vlastní strop
+  const dm = dormerAt(floor, x);
+  if (dm) return Math.min(h, dm.ceilingHeight);
   for (const p of floor.roofPlanes ?? []) {
     const ph = planeHeightAt(p, x);
     if (ph !== null && ph < h) h = ph;
   }
   return h;
+}
+
+// ───────────────────────── vikýře, střešní okna, překážky ─────────────────────────
+
+const planeOf = (floor: Floor, id: string) => (floor.roofPlanes ?? []).find((p) => p.id === id);
+
+/** Bod v souřadnicích patra z (podél paty od a, kolmo od paty) pro danou rovinu. */
+function planePoint(p: RoofPlane, along: number, s: number): Pt {
+  const u = norm(sub(p.eave.b, p.eave.a)), nu = riseDir(p);
+  return { x: p.eave.a.x + u.x * along + nu.x * s, y: p.eave.a.y + u.y * along + nu.y * s };
+}
+
+/** Obdélník vikýře v půdorysu (4 rohy); null, pokud chybí jeho rovina. */
+export function dormerPoly(floor: Floor, d: Dormer): Pt[] | null {
+  const p = planeOf(floor, d.plane);
+  if (!p) return null;
+  const o = d.offset.value, w = d.width.value, s0 = d.setback, s1 = d.setback + d.depth;
+  return [planePoint(p, o, s0), planePoint(p, o + w, s0), planePoint(p, o + w, s1), planePoint(p, o, s1)];
+}
+
+function dormerAt(floor: Floor, x: Pt): Dormer | null {
+  for (const d of floor.dormers ?? []) {
+    const poly = dormerPoly(floor, d);
+    if (poly && pointInPolygon(x, poly)) return d;
+  }
+  return null;
+}
+
+export interface RoofWindowGeom {
+  /** průmět do půdorysu (4 rohy: spodní hrana vlevo, vpravo, horní vpravo, vlevo) */
+  poly: Pt[];
+  /** výška spodní a horní hrany od podlahy, mm */
+  sill: number; top: number;
+}
+
+/**
+ * Střešní okno v půdorysu: spodní hrana je ve výšce `sillHeight`, což na rovině vychází na vzdálenost
+ * (sill − eaveHeight)/tan od paty; délka po šikmině se do půdorysu promítne krát cos(sklon).
+ */
+export function roofWindowGeom(floor: Floor, r: RoofOpening): RoofWindowGeom | null {
+  const p = planeOf(floor, r.plane);
+  if (!p) return null;
+  const tn = tanOf(p), a = rad(p.pitchDeg.value);
+  const s0 = tn > 1e-9 ? Math.max(0, (r.sillHeight.value - p.eaveHeight.value) / tn) : 0;
+  const s1 = s0 + r.lengthOnSlope.value * Math.cos(a);
+  const o = r.offset.value, w = r.width.value;
+  const sill = p.eaveHeight.value + tn * s0;
+  return { poly: [planePoint(p, o, s0), planePoint(p, o + w, s0), planePoint(p, o + w, s1), planePoint(p, o, s1)], sill: Math.round(sill), top: Math.round(sill + r.lengthOnSlope.value * Math.sin(a)) };
+}
+
+/** Obdélník překážky v půdorysu (4 rohy). */
+export function obstaclePoly(o: Obstacle): Pt[] {
+  const c = Math.cos(rad(o.rotation)), s = Math.sin(rad(o.rotation));
+  return [[-o.w / 2, -o.d / 2], [o.w / 2, -o.d / 2], [o.w / 2, o.d / 2], [-o.w / 2, o.d / 2]].map(([x, y]) => ({ x: o.x + x! * c - y! * s, y: o.y + x! * s + y! * c }));
+}
+
+/** Rovina, která v bodě určuje výšku (nejnižší z těch nad bodem); pro umístění okna nebo vikýře. */
+export function planeAtPoint(floor: Floor, x: Pt): RoofPlane | null {
+  let best: { p: RoofPlane; h: number } | null = null;
+  for (const p of floor.roofPlanes ?? []) {
+    const h = planeHeightAt(p, x);
+    if (h !== null && (!best || h < best.h)) best = { p, h };
+  }
+  return best?.p ?? null;
+}
+
+/** Poloha bodu vůči rovině: (podél paty od a, kolmo od paty). */
+export function planeCoords(p: RoofPlane, x: Pt): { along: number; s: number } {
+  const u = norm(sub(p.eave.b, p.eave.a));
+  return { along: dot(u, sub(x, p.eave.a)), s: distFromEave(p, x) };
 }
 
 // ───────────────────────── body zlomu podél úsečky ─────────────────────────
@@ -61,7 +134,7 @@ function solveLinear(alpha: number, beta: number, target: number, out: number[])
 function breakpoints(floor: Floor, A: Pt, B: Pt, extra: Pt[][] = []): number[] {
   const ts: number[] = [];
   const planes = floor.roofPlanes ?? [];
-  const polys = [...extra, ...(floor.ceilingArea ? [floor.ceilingArea] : []), ...planes.flatMap((p) => (p.boundary ? [p.boundary] : []))];
+  const polys = [...extra, ...(floor.ceilingArea ? [floor.ceilingArea] : []), ...planes.flatMap((p) => (p.boundary ? [p.boundary] : [])), ...dormerPolys(floor)];
   for (const poly of polys) {
     for (let i = 0; i < poly.length; i++) {
       const hit = segmentIntersection(A, B, poly[i]!, poly[(i + 1) % poly.length]!);
@@ -85,6 +158,10 @@ function breakpoints(floor: Floor, A: Pt, B: Pt, extra: Pt[][] = []): number[] {
   }
   ts.sort((a, b) => a - b);
   return ts.filter((t, i) => i === 0 || t - ts[i - 1]! > 1e-9);
+}
+
+function dormerPolys(floor: Floor): Pt[][] {
+  return (floor.dormers ?? []).flatMap((d) => { const q = dormerPoly(floor, d); return q ? [q] : []; });
 }
 
 const lerp = (A: Pt, B: Pt, t: number): Pt => ({ x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t });
@@ -165,10 +242,18 @@ function subtract(poly: Pt[], region: Half[]): Pt[][] {
 
 const areaOf = (poly: Pt[]) => (poly.length < 3 ? 0 : Math.abs(signedArea(poly)));
 
-/** Oblasti (konvexní), kde je světlá výška menší než k; jejich sjednocení = {heightAt < k}. */
-function lowRegions(floor: Floor, k: number): Half[][] {
-  const regs: Half[][] = [];
-  if (!floor.noFlatCeiling && floor.ceilingHeight < k) regs.push(floor.ceilingArea ? polyHalves(floor.ceilingArea) : []);
+/** Konvexní oblast bez konvexních děr (díry = vikýře, kde rovina neplatí). */
+interface Reg { halves: Half[]; holes: Half[][] }
+
+/** Oblasti, kde je světlá výška menší než k; jejich sjednocení = {heightAt < k}. */
+function lowRegions(floor: Floor, k: number): Reg[] {
+  const regs: Reg[] = [];
+  const holes = dormerPolys(floor).map(polyHalves);
+  if (!floor.noFlatCeiling && floor.ceilingHeight < k) regs.push({ halves: floor.ceilingArea ? polyHalves(floor.ceilingArea) : [], holes: [] });
+  for (const d of floor.dormers ?? []) {
+    const q = dormerPoly(floor, d);
+    if (q && d.ceilingHeight < k) regs.push({ halves: polyHalves(q), holes: [] });
+  }
   for (const p of floor.roofPlanes ?? []) {
     const nu = riseDir(p), tn = tanOf(p), e = p.eaveHeight.value;
     const halves: Half[] = [{ n: { x: -nu.x, y: -nu.y }, c: -dot(nu, p.eave.a) }];
@@ -178,7 +263,7 @@ function lowRegions(floor: Floor, k: number): Half[][] {
       halves.push({ n: nu, c: dot(nu, p.eave.a) + sk });
     } else if (e >= k) continue;
     if (p.boundary) halves.push(...polyHalves(p.boundary));
-    regs.push(halves);
+    regs.push({ halves, holes });
   }
   return regs;
 }
@@ -187,9 +272,15 @@ function lowRegions(floor: Floor, k: number): Half[][] {
 export function belowPieces(floor: Floor, room: Pt[], k: number): Pt[][] {
   const regs = lowRegions(floor, k);
   const out: Pt[][] = [];
+  /** část kusu mimo oblast (oblast = konvexní bez děr) */
+  const minus = (pc: Pt[], r: Reg): Pt[][] => [
+    ...subtract(pc, r.halves),
+    ...r.holes.map((hole) => [...r.halves, ...hole].reduce((poly, h) => clipHalf(poly, h), pc)),
+  ];
   regs.forEach((reg, i) => {
-    let pieces: Pt[][] = [reg.reduce((poly, h) => clipHalf(poly, h), room)];
-    for (let j = 0; j < i; j++) pieces = pieces.flatMap((pc) => (pc.length < 3 ? [] : subtract(pc, regs[j]!)));
+    let pieces: Pt[][] = [reg.halves.reduce((poly, h) => clipHalf(poly, h), room)];
+    for (const hole of reg.holes) pieces = pieces.flatMap((pc) => (pc.length < 3 ? [] : subtract(pc, hole)));
+    for (let j = 0; j < i; j++) pieces = pieces.flatMap((pc) => (pc.length < 3 ? [] : minus(pc, regs[j]!)));
     out.push(...pieces.filter((pc) => pc.length >= 3 && areaOf(pc) > 1));
   });
   return out;
@@ -387,4 +478,31 @@ export function ridgeSegments(floor: Floor, clip: Pt[]): RidgeSegment[] {
     }
   }
   return out;
+}
+
+// ───────────────────────── výběr klepnutím ─────────────────────────
+
+export type AtticHit = { kind: 'roofOpening' | 'dormer' | 'obstacle'; id: string };
+
+/** Co z podkroví leží pod bodem: překážka a střešní okno uvnitř, vikýř u svého obrysu (jinak by zakryl místnost). */
+export function hitAttic(floor: Floor, at: Pt, tol: number): AtticHit | null {
+  for (const o of floor.obstacles ?? []) {
+    const q = obstaclePoly(o);
+    if (pointInPolygon(at, q) || edgeDist(at, q) <= tol * 0.6) return { kind: 'obstacle', id: o.id };
+  }
+  for (const r of floor.roofOpenings ?? []) {
+    const g = roofWindowGeom(floor, r);
+    if (g && (pointInPolygon(at, g.poly) || edgeDist(at, g.poly) <= tol * 0.6)) return { kind: 'roofOpening', id: r.id };
+  }
+  for (const d of floor.dormers ?? []) {
+    const q = dormerPoly(floor, d);
+    if (q && edgeDist(at, q) <= tol * 0.8) return { kind: 'dormer', id: d.id };
+  }
+  return null;
+}
+
+function edgeDist(at: Pt, poly: Pt[]): number {
+  let d = Infinity;
+  for (let i = 0; i < poly.length; i++) d = Math.min(d, distToSegment(at, poly[i]!, poly[(i + 1) % poly.length]!).d);
+  return d;
 }

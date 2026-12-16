@@ -2,8 +2,8 @@ import { wallLength, type Hit } from '../core/geometry/hit';
 import { namedRoomAt } from '../core/geometry/rooms';
 import type { OpeningField } from '../core/geometry/dims';
 import { computeOpenings, nearestWall, swingsIntoRoom } from '../core/geometry/openings';
-import { measureMismatch, pitchFromMeasure, roofFromWall } from '../core/geometry/roof';
-import { addRoofPlaneCommand, patchRoofPlaneCommand, removeRoofPlaneCommand, setFloorCommand, type RoofMeasure } from '../core/model';
+import { measureMismatch, pitchFromMeasure, planeAtPoint, planeCoords, roofFromWall } from '../core/geometry/roof';
+import { addPartCommand, patchPartCommand, removePartCommand, OBSTACLE_NAMES, OBSTACLE_PRESETS, type Dormer, type Obstacle, type ObstacleKind, type RoofOpening, addRoofPlaneCommand, patchRoofPlaneCommand, removeRoofPlaneCommand, setFloorCommand, type RoofMeasure } from '../core/model';
 import { OpeningTool } from '../tools/openingTool';
 import { parseCm, typeCm } from '../core/units';
 import { buildWizardItems, wizardProgress, type WizardItem } from '../core/solver/wizard';
@@ -21,7 +21,9 @@ import { WallTool } from '../tools/wallTool';
 
 const syncedFloor = (f: Floor): Floor => { normalizeFloor(f); syncFurniturePoses(f); return f; };
 
-export type ToolName = 'select' | 'wall' | 'window' | 'door' | 'passage' | 'roof';
+export type ToolName = 'select' | 'wall' | 'window' | 'door' | 'passage' | 'roof' | 'attic';
+/** co nástroj „Prvky podkroví“ vkládá */
+export type AtticKind = 'roofWindow' | 'dormer' | ObstacleKind;
 const OPENING_TOOLS: Record<string, OpeningKind> = { window: 'window', door: 'door', passage: 'passage' };
 const KEY = 'pudorys.floor.v1';
 
@@ -46,13 +48,16 @@ export class AppState {
   /** vlastní šablony nábytku (uložené mimo projekt) */
   templates = $state<Armed[]>((() => { try { return JSON.parse(localStorage.getItem('pudorys.furnTemplates') ?? '[]') as Armed[]; } catch { return []; } })());
   /** Právě přepisovaná kóta délky zdi + napsané číslice. */
-  dimEdit = $state<{ roofEave?: string; wallId?: string; opening?: { id: string; field: OpeningField }; diag?: { a: string; b: string }; thick?: string; move: MoveEnd; typed: string } | null>(null);
+  dimEdit = $state<{ roofOp?: { id: string; field: 'offset' | 'width' | 'length' | 'sill' }; roofEave?: string; wallId?: string; opening?: { id: string; field: OpeningField }; diag?: { a: string; b: string }; thick?: string; move: MoveEnd; typed: string } | null>(null);
   /** Průvodce rozměry: zapnutý, index položky v seznamu, přeskočené klíče. */
   wizard = $state<{ on: boolean; index: number; skipped: string[] }>({ on: false, index: 0, skipped: [] });
   /** Průvodce právě prošel všechno (zobrazí se hláška). */
   wizardDone = $state(false);
   showClosure = $state(false);
   showDims = $state(true);
+  atticKind = $state<AtticKind>('roofWindow');
+  /** hláška po klepnutí, které nic nevložilo (např. střešní okno mimo šikminu) */
+  atticNote = $state('');
   /** podkroví: vrstevnice, nízké zóny, hřeben a plochy po pásmech */
   roofView = $state(true);
   /** kontextové menu (dlouhý stisk): poloha na obrazovce */
@@ -233,6 +238,66 @@ export class AppState {
     const v = mm ? [...new Set(mm.filter((x) => x > 0 && x <= 6000).map(Math.round))].sort((a, b) => a - b) : null;
     this.history.execute(setFloorCommand(this.floor, { heightContours: v && v.length ? v : undefined })); this.changed();
   }
+  // ------------------------------------------------------------ prvky podkroví (okna, vikýře, překážky)
+
+  /** Nástroj Prvky podkroví: klepnutí vloží střešní okno / vikýř na šikminu pod prstem, nebo překážku. */
+  atticTap(at: { x: number; y: number }): void {
+    this.atticNote = '';
+    const k = this.atticKind;
+    const x = Math.round(at.x), y = Math.round(at.y);
+    if (k === 'roofWindow' || k === 'dormer') {
+      const pl = planeAtPoint(this.floor, at);
+      if (!pl) { this.atticNote = 'Tady není šikmina. Nejdřív ji založte nástrojem Šikmina.'; this.touch(); return; }
+      const c = planeCoords(pl, at);
+      const est = (v: number) => ({ value: Math.round(v), status: 'estimated' as const });
+      if (k === 'roofWindow') {
+        const w = 780;
+        this.history.execute(addPartCommand<RoofOpening>(this.floor, 'roofOpenings', { plane: pl.id, kind: 'roofWindow', offset: est(Math.max(0, c.along - w / 2)), width: est(w), lengthOnSlope: est(1180), sillHeight: est(pl.eaveHeight.value + 400) }, 'Přidat střešní okno'));
+        this.select.selection = { kind: 'roofOpening', id: this.floor.roofOpenings!.at(-1)!.id };
+      } else {
+        const depth = 1500, width = 1500;
+        this.history.execute(addPartCommand<Dormer>(this.floor, 'dormers', { plane: pl.id, offset: est(Math.max(0, c.along - width / 2)), width: est(width), setback: Math.max(0, Math.round(c.s - depth / 2)), depth, ceilingHeight: 2200 }, 'Přidat vikýř'));
+        this.select.selection = { kind: 'dormer', id: this.floor.dormers!.at(-1)!.id };
+      }
+    } else {
+      const pr = OBSTACLE_PRESETS[k];
+      this.history.execute(addPartCommand<Obstacle>(this.floor, 'obstacles', { kind: k, x, y, w: pr.w, d: pr.d, rotation: 0, h: pr.h }, 'Přidat ' + OBSTACLE_NAMES[k].toLowerCase()));
+      this.select.selection = { kind: 'obstacle', id: this.floor.obstacles!.at(-1)!.id };
+    }
+    this.tool = 'select'; this.changed();
+  }
+  get selectedAttic(): { kind: 'roofOpening'; item: RoofOpening } | { kind: 'dormer'; item: Dormer } | { kind: 'obstacle'; item: Obstacle } | null {
+    const s = this.selection;
+    if (s?.kind === 'roofOpening') { const i = this.floor.roofOpenings?.find((x) => x.id === s.id); return i ? { kind: 'roofOpening', item: structuredClone(i) } : null; }
+    if (s?.kind === 'dormer') { const i = this.floor.dormers?.find((x) => x.id === s.id); return i ? { kind: 'dormer', item: structuredClone(i) } : null; }
+    if (s?.kind === 'obstacle') { const i = this.floor.obstacles?.find((x) => x.id === s.id); return i ? { kind: 'obstacle', item: structuredClone(i) } : null; }
+    return null;
+  }
+  /** Zadané rozměry (mm) se ukládají jako změřené. */
+  setRoofOpening(p: { offset?: number; width?: number; lengthOnSlope?: number; sillHeight?: number }): void {
+    const a = this.selectedAttic; if (a?.kind !== 'roofOpening') return;
+    const after: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(p)) after[k] = { value: Math.round(v), status: 'measured' };
+    this.history.execute(patchPartCommand(this.floor, 'roofOpenings', a.item.id, after, 'Úprava střešního okna')); this.changed();
+  }
+  setDormer(p: { offset?: number; width?: number; setback?: number; depth?: number; ceilingHeight?: number }): void {
+    const a = this.selectedAttic; if (a?.kind !== 'dormer') return;
+    const after: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(p)) after[k] = k === 'offset' || k === 'width' ? { value: Math.round(v), status: 'measured' } : Math.round(v);
+    this.history.execute(patchPartCommand(this.floor, 'dormers', a.item.id, after, 'Úprava vikýře')); this.changed();
+  }
+  setObstacle(p: Partial<Omit<Obstacle, 'id'>>): void {
+    const a = this.selectedAttic; if (a?.kind !== 'obstacle') return;
+    this.history.execute(patchPartCommand(this.floor, 'obstacles', a.item.id, p, 'Úprava překážky')); this.changed();
+  }
+  /** Změna druhu překážky přenese i výchozí rozměry a výšku druhu. */
+  setObstacleKind(k: ObstacleKind): void { const pr = OBSTACLE_PRESETS[k]; this.setObstacle({ kind: k, w: pr.w, d: pr.d, h: pr.h }); }
+  deleteAttic(): void {
+    const a = this.selectedAttic; if (!a) return;
+    const coll = a.kind === 'roofOpening' ? 'roofOpenings' : a.kind === 'dormer' ? 'dormers' : 'obstacles';
+    this.history.execute(removePartCommand(this.floor, coll, a.item.id, 'Smazat')); this.select.selection = null; this.dimEdit = null; this.changed();
+  }
+  openRoofOp(id: string, field: 'offset' | 'width' | 'length' | 'sill'): void { this.dimEdit = { roofOp: { id, field }, move: 'b', typed: '' }; this.touch(); }
   openRoofEave(id: string): void { this.dimEdit = { roofEave: id, move: 'b', typed: '' }; this.touch(); }
   get isOpeningTool(): boolean { return this.tool in OPENING_TOOLS; }
   get selectedOpening() {
@@ -306,6 +371,7 @@ export class AppState {
       const o = this.floor.openings.find((x) => x.id === d.opening!.id);
       return (o ? OPENING_NAMES[o.kind] + ' ' + o.id : 'Otvor') + ' – ' + { offA: 'od rohu A', width: 'šířka', offB: 'od rohu B' }[d.opening.field] + ': napište cm';
     }
+    if (d.roofOp) return 'Střešní okno ' + d.roofOp.id + ' – ' + { offset: 'vzdálenost od začátku paty', width: 'šířka', length: 'délka po šikmině', sill: 'výška spodní hrany od podlahy' }[d.roofOp.field] + ': napište cm';
     if (d.roofEave) return 'Šikmina ' + d.roofEave + ' – výška nadezdívky od podlahy: napište cm';
     if (d.diag) return 'Úhlopříčka ' + d.diag.a + '–' + d.diag.b + ': napište cm';
     if (d.thick) return 'Zeď ' + d.thick + ' – tloušťka: napište cm';
@@ -337,6 +403,14 @@ export class AppState {
       if (this.wizard.on) { this.wizardAdvance(); return; }
       if (field === 'offA') this.nextDim(); else this.dimEdit = null; // od A → šířka → hotovo
       this.touch();
+      return;
+    }
+    if (d.roofOp) {
+      const { id, field } = d.roofOp;
+      if (field === 'width' || field === 'length' ? !(v >= 50) : !(v >= 0)) return;
+      this.select.selection = { kind: 'roofOpening', id };
+      this.setRoofOpening({ offset: { offset: v }, width: { width: v }, length: { lengthOnSlope: v }, sill: { sillHeight: v } }[field]);
+      if (this.wizard.on) this.wizardAdvance(); else this.dimEdit = null;
       return;
     }
     if (d.roofEave) {
@@ -401,6 +475,10 @@ export class AppState {
     else if (it.type === 'thickness' && it.wallId) { this.select.selection = { kind: 'wall', id: it.wallId }; this.dimEdit = { thick: it.wallId, move, typed: '' }; }
     else if (it.type === 'diag' && it.a && it.b) { this.select.selection = null; this.dimEdit = { diag: { a: it.a, b: it.b }, move, typed: '' }; }
     else if (it.type === 'roofEave' && it.roofId) { this.select.selection = { kind: 'roof', id: it.roofId }; this.dimEdit = { roofEave: it.roofId, move, typed: '' }; }
+    else if (it.partId && (it.type === 'roOffset' || it.type === 'roWidth' || it.type === 'roLength' || it.type === 'roSill')) {
+      this.select.selection = { kind: 'roofOpening', id: it.partId };
+      this.dimEdit = { roofOp: { id: it.partId, field: { roOffset: 'offset', roWidth: 'width', roLength: 'length', roSill: 'sill' }[it.type] as 'offset' }, move, typed: '' };
+    }
     else if (it.type === 'roofPitch' && it.roofId) { this.select.selection = { kind: 'roof', id: it.roofId }; this.dimEdit = null; }
     else if (it.openingId) { this.select.selection = { kind: 'opening', id: it.openingId }; this.dimEdit = { opening: { id: it.openingId, field: it.type === 'offset' ? 'offA' : 'width' }, move, typed: '' }; }
     this.touch();

@@ -120,6 +120,56 @@ export interface RoofPlane {
   measure: RoofMeasure | null;
 }
 
+/**
+ * Střešní okno na rovině. `offset` = vzdálenost levého okraje od začátku paty (a) podél paty,
+ * `lengthOnSlope` = délka po šikmině, `sillHeight` = výška spodní hrany od podlahy.
+ * (Šířka, délka i výška jsou Measured, aby je průvodce rozměry prošel jako ostatní rozměry.)
+ */
+export interface RoofOpening {
+  id: string;
+  plane: string;
+  kind: 'roofWindow';
+  offset: Measured;
+  width: Measured;
+  lengthOnSlope: Measured;
+  sillHeight: Measured;
+}
+
+/**
+ * Vikýř: obdélník v půdorysu napojený na rovinu. Podél paty zabírá <offset, offset + width>,
+ * kolmo od paty <setback, setback + depth>. Uvnitř obdélníku se rovina vyřízne a platí `ceilingHeight` vikýře.
+ */
+export interface Dormer {
+  id: string;
+  plane: string;
+  offset: Measured;
+  width: Measured;
+  setback: number;
+  depth: number;
+  ceilingHeight: number;
+}
+
+/**
+ * Překážka v podkroví (pro kontrolu nábytku). Obdélník se středem x, y, otočený o `rotation` °.
+ * sloupek / komín: `h` = výška horní hrany (null = až do stropu, překážka v celé výšce);
+ * vaznice / kleština: `h` = výška spodní hrany od podlahy (pod ní se dá projít a postavit nízký nábytek).
+ */
+export type ObstacleKind = 'post' | 'purlin' | 'tie' | 'chimney';
+export interface Obstacle {
+  id: string;
+  kind: ObstacleKind;
+  x: number; y: number; w: number; d: number;
+  rotation: number;
+  h: number | null;
+}
+export const OBSTACLE_NAMES: Record<ObstacleKind, string> = { post: 'Sloupek', purlin: 'Vaznice', tie: 'Kleština', chimney: 'Komín' };
+export const OBSTACLE_PRESETS: Record<ObstacleKind, { w: number; d: number; h: number | null }> = {
+  post: { w: 140, d: 140, h: null },
+  purlin: { w: 3000, d: 140, h: 1700 },
+  tie: { w: 3000, d: 140, h: 2000 },
+  chimney: { w: 500, d: 500, h: null },
+};
+
 export const DEFAULT_HEIGHT_CONTOURS = [1200, 1500, 2200];
 
 export interface Floor {
@@ -133,6 +183,9 @@ export interface Floor {
   noFlatCeiling?: boolean;
   /** střešní roviny (podkroví); bez nich se patro chová jako dosud */
   roofPlanes?: RoofPlane[];
+  roofOpenings?: RoofOpening[];
+  dormers?: Dormer[];
+  obstacles?: Obstacle[];
   /** výšky vrstevnic v mm; chybí = DEFAULT_HEIGHT_CONTOURS */
   heightContours?: number[];
   nodes: PNode[];
@@ -152,7 +205,7 @@ export interface Project {
 }
 
 /** Kolekce patra, nad kterými pracuje historie. Vrstvy leží v `floor.layers`. */
-export type Collection = 'nodes' | 'walls' | 'dimensions' | 'openings' | 'rooms' | 'furniture' | 'roofPlanes';
+export type Collection = 'nodes' | 'walls' | 'dimensions' | 'openings' | 'rooms' | 'furniture' | 'roofPlanes' | 'roofOpenings' | 'dormers' | 'obstacles';
 
 export const WALL_PRESETS: Record<WallType, { thickness: number }> = {
   exterior: { thickness: 400 },

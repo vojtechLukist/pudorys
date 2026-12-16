@@ -5,6 +5,7 @@
   import RoomPanel from './RoomPanel.svelte';
   import OpeningPanel from './OpeningPanel.svelte';
   import RoofPanel from './RoofPanel.svelte';
+  import AtticPanel from './AtticPanel.svelte';
   import WizardBar from './WizardBar.svelte';
   import ClosurePanel from './ClosurePanel.svelte';
   import ExportPanel from './ExportPanel.svelte';
@@ -13,7 +14,8 @@
   import Icon from './Icon.svelte';
   import { AppState } from './store.svelte';
   import { zoomAt } from '../render/viewport';
-  import type { WallType, Justify } from '../core/model';
+  import { OBSTACLE_NAMES, type WallType, type Justify } from '../core/model';
+  import type { AtticKind } from './store.svelte';
   import { exportJson, parseProject, saveFile } from './files';
   import { updater, APP_VERSION } from './update.svelte';
   import { CHANGELOG } from './changelog';
@@ -95,7 +97,8 @@
 
   const types: [WallType, string][] = [['exterior', 'Obvodová'], ['loadBearing', 'Nosná'], ['partition', 'Příčka'], ['drywall', 'SDK']];
   const justs: [Justify, string][] = [['inner', 'Vnitřní líc'], ['center', 'Osa'], ['outer', 'Vnější líc']];
-  const tools = [['select', 'Výběr', 'select'], ['wall', 'Zeď', 'wall'], ['window', 'Okno', 'window'], ['door', 'Dveře', 'door'], ['passage', 'Otvor', 'opening'], ['roof', 'Šikmina', 'roof']] as const;
+  const tools = [['select', 'Výběr', 'select'], ['wall', 'Zeď', 'wall'], ['window', 'Okno', 'window'], ['door', 'Dveře', 'door'], ['passage', 'Otvor', 'opening'], ['roof', 'Šikmina', 'roof'], ['attic', 'Okno, vikýř, překážka', 'attic']] as const;
+  const atticKinds: [AtticKind, string][] = [['roofWindow', 'Střešní okno'], ['dormer', 'Vikýř'], ...(Object.entries(OBSTACLE_NAMES) as [AtticKind, string][])];
 
   function key(k: string) {
     if (app.mode === 'planner') { app.fKey(k); return; }
@@ -198,7 +201,16 @@
       <div class="row"><span>Kreslit prstem</span><button class="switch" class:on={app.fingerDraw} role="switch" aria-label="Kreslit prstem" aria-checked={app.fingerDraw} onclick={() => (app.fingerDraw = !app.fingerDraw)}></button></div>
     </aside>
   {/if}
-  {#if showProps}<WallPanel {app} /><RoomPanel {app} /><OpeningPanel {app} /><RoofPanel {app} />{/if}
+  {#if plan && app.tool === 'attic' && !app.dimEdit && !app.showClosure && !app.showExport}
+    <aside class="props wall panel" aria-label="Prvky podkroví">
+      <header><h3>Vložit do podkroví</h3></header>
+      <div class="sect"><div class="label">Co vložit</div>
+        <div class="seg wrap">{#each atticKinds as [v, n]}<button class:on={app.atticKind === v} onclick={() => { app.atticKind = v; app.atticNote = ''; }}>{n}</button>{/each}</div></div>
+      <p class="hint">Okno a vikýř se vkládají na šikminu pod prstem, překážka kamkoli. Rozměry doplníte potom.</p>
+      {#if app.atticNote}<div class="notice err"><Icon name="alert" size={20} /><span>{app.atticNote}</span></div>{/if}
+    </aside>
+  {/if}
+  {#if showProps}<WallPanel {app} /><RoomPanel {app} /><OpeningPanel {app} /><RoofPanel {app} /><AtticPanel {app} />{/if}
   {#if plan}<ClosurePanel {app} /><ExportPanel {app} />{:else}<PlannerLibrary {app} /><FurniturePanel {app} />{/if}
 
   {#if showEmpty}

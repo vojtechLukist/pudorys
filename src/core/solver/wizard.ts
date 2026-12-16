@@ -2,7 +2,7 @@ import { centroid } from '../geometry/vec';
 import { namedRooms } from '../geometry/rooms';
 import { OPENING_NAMES, type Floor } from '../model/types';
 
-export type WizardType = 'wall' | 'diag' | 'thickness' | 'offset' | 'width' | 'roofEave' | 'roofPitch';
+export type WizardType = 'wall' | 'diag' | 'thickness' | 'offset' | 'width' | 'roofEave' | 'roofPitch' | 'roOffset' | 'roWidth' | 'roLength' | 'roSill';
 
 export interface WizardItem {
   /** stabilní klíč (pro „přeskočeno“) */
@@ -18,6 +18,8 @@ export interface WizardItem {
   b?: string;
   openingId?: string;
   roofId?: string;
+  /** střešní okno */
+  partId?: string;
 }
 
 /**
@@ -81,6 +83,16 @@ export function buildWizardItems(floor: Floor): WizardItem[] {
   for (const rp of floor.roofPlanes ?? []) {
     items.push({ key: 'roofEave:' + rp.id, type: 'roofEave', group: 'Podkroví', label: `Šikmina ${rp.id} – výška nadezdívky`, done: rp.eaveHeight.status === 'measured', roofId: rp.id });
     items.push({ key: 'roofPitch:' + rp.id, type: 'roofPitch', group: 'Podkroví', label: `Šikmina ${rp.id} – sklon (výška stropu, vzdálenost…)`, done: rp.pitchDeg.status !== 'estimated', roofId: rp.id });
+  }
+  // střešní okna: poloha podél paty, šířka, délka po šikmině a výška spodní hrany
+  for (const ro of floor.roofOpenings ?? []) {
+    const n = 'Střešní okno ' + ro.id;
+    items.push(
+      { key: 'roOffset:' + ro.id, type: 'roOffset', group: 'Podkroví', label: n + ' – vzdálenost od začátku paty', done: ro.offset.status === 'measured', partId: ro.id },
+      { key: 'roWidth:' + ro.id, type: 'roWidth', group: 'Podkroví', label: n + ' – šířka', done: ro.width.status === 'measured', partId: ro.id },
+      { key: 'roLength:' + ro.id, type: 'roLength', group: 'Podkroví', label: n + ' – délka po šikmině', done: ro.lengthOnSlope.status === 'measured', partId: ro.id },
+      { key: 'roSill:' + ro.id, type: 'roSill', group: 'Podkroví', label: n + ' – výška spodní hrany od podlahy', done: ro.sillHeight.status === 'measured', partId: ro.id },
+    );
   }
   // tloušťky/otvory zdí, které jsou ve více místnostech, se nesmí zdvojit
   const seen = new Set<string>();
