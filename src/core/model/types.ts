@@ -64,6 +64,34 @@ export interface Room {
   height?: number;
 }
 
+export type FurnitureCategory = 'bedroom' | 'living' | 'dining' | 'kitchen' | 'bathroom' | 'other';
+
+/** Položka vybavení v Planneru. x, y = střed v mm, rotation ve stupních. */
+export interface Furniture {
+  id: string;
+  catalogId: string | null;
+  name: string;
+  category: FurnitureCategory;
+  w: number; d: number; h: number;
+  x: number; y: number;
+  rotation: number;
+  room: string | null;
+  /** přilepení ke zdi: poloha se počítá ze zdi, takže jede s ní */
+  wall: { id: string; offset: number } | null;
+  clearance: { front: number; left: number; right: number; back: number };
+  locked: boolean;
+  /** přípojné body pro pozdější profese (voda, odpad, silový přívod…) */
+  connections: unknown[];
+}
+
+/**
+ * Vrstvy patra. Nové vrstvy (elektro, ZTI, klima…) se přidají sem jako další pole;
+ * `normalizeFloor` doplní chybějící, takže starší projekty zůstanou otevíratelné.
+ */
+export interface FloorLayers {
+  furniture: Furniture[];
+}
+
 export interface Floor {
   id: string;
   name: string;
@@ -75,6 +103,7 @@ export interface Floor {
   openings: Opening[];
   rooms: Room[];
   photos: unknown[];
+  layers: FloorLayers;
 }
 
 export interface Project {
@@ -84,7 +113,8 @@ export interface Project {
   layers: { electrical: unknown[]; plumbing: unknown[]; hvac: unknown[]; furniture: unknown[] };
 }
 
-export type Collection = 'nodes' | 'walls' | 'dimensions' | 'openings' | 'rooms';
+/** Kolekce patra, nad kterými pracuje historie. Vrstvy leží v `floor.layers`. */
+export type Collection = 'nodes' | 'walls' | 'dimensions' | 'openings' | 'rooms' | 'furniture';
 
 export const WALL_PRESETS: Record<WallType, { thickness: number }> = {
   exterior: { thickness: 400 },

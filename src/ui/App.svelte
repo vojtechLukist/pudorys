@@ -94,8 +94,9 @@
   }
   const zoom = (f: number) => (app.view = zoomAt(app.view, { x: window.innerWidth / 2, y: window.innerHeight / 2 }, f));
 
-  const showEmpty = $derived(app.rev >= 0 && app.floor.walls.length === 0 && app.tool === 'wall' && !app.wall.active && !app.dimEdit && !emptyHidden && !projectMenu);
-  const showProps = $derived(app.tool === 'select' && !app.dimEdit && !app.showClosure && !app.showExport);
+  const plan = $derived(app.mode === 'plan');
+  const showEmpty = $derived(plan && app.rev >= 0 && app.floor.walls.length === 0 && app.tool === 'wall' && !app.wall.active && !app.dimEdit && !emptyHidden && !projectMenu);
+  const showProps = $derived(plan && app.tool === 'select' && !app.dimEdit && !app.showClosure && !app.showExport);
   const issues = $derived(app.closureIssues.length);
   const hasWallMenu = $derived(app.rev >= 0 && app.selection?.kind === 'wall');
   const hasOpMenu = $derived(app.rev >= 0 && app.selection?.kind === 'opening');
@@ -116,7 +117,14 @@
       <button class="btn icon ghost" aria-label="Zpět" onclick={() => app.undo()} disabled={!(app.rev >= 0 && app.history.canUndo)}><Icon name="undo" /></button>
       <button class="btn icon ghost" aria-label="Znovu" onclick={() => app.redo()} disabled={!(app.rev >= 0 && app.history.canRedo)}><Icon name="redo" /></button>
     </div>
+    <div class="bar panel tabs" role="tablist" aria-label="Záložky">
+      <div class="seg">
+        <button role="tab" aria-selected={plan} class:on={plan} onclick={() => app.setMode('plan')}>Půdorys</button>
+        <button role="tab" aria-selected={!plan} class:on={!plan} onclick={() => app.setMode('planner')}>Planner</button>
+      </div>
+    </div>
     <div class="spacer"></div>
+    {#if plan}
     <div class="bar panel">
       <button class="btn icon ghost" class:active={app.showDims} aria-label="Kóty" aria-pressed={app.showDims} onclick={() => (app.showDims = !app.showDims)}><Icon name="layers" /></button>
       <button class="btn ghost" class:active={app.wizard.on} aria-pressed={app.wizard.on} onclick={() => (app.wizard.on ? app.exitWizard() : app.startWizard())}>
@@ -128,6 +136,7 @@
       <div class="sep"></div>
       <button class="btn primary" style="min-height:44px" onclick={() => { app.showClosure = false; app.showExport = true; }}><Icon name="export" size={20} />Export</button>
     </div>
+    {/if}
   </header>
 
   {#if projectMenu}
@@ -143,6 +152,7 @@
   {/if}
   <input type="file" accept=".pudorys,.json,application/json" bind:this={fileInput} onchange={open} hidden />
 
+  {#if plan}
   <nav class="rail panel" aria-label="Nástroje">
     {#each tools as [id, name, ic], i}
       {#if i === 2}<div class="div"></div>{/if}
@@ -151,13 +161,14 @@
       </button>
     {/each}
   </nav>
+  {/if}
 
   <div class="zoom panel">
     <button class="btn icon ghost" aria-label="Přiblížit" onclick={() => zoom(1.25)}><Icon name="plus" /></button>
     <button class="btn icon ghost" aria-label="Oddálit" onclick={() => zoom(0.8)}><Icon name="minus" /></button>
   </div>
 
-  {#if app.tool === 'wall' && !app.dimEdit && !app.showClosure && !app.showExport}
+  {#if plan && app.tool === 'wall' && !app.dimEdit && !app.showClosure && !app.showExport}
     <aside class="props wall panel" aria-label="Nastavení zdi">
       <header><h3>Nová zeď</h3></header>
       <div class="sect"><div class="label">Typ zdi</div>
@@ -171,8 +182,7 @@
     </aside>
   {/if}
   {#if showProps}<WallPanel {app} /><RoomPanel {app} /><OpeningPanel {app} />{/if}
-  <ClosurePanel {app} />
-  <ExportPanel {app} />
+  {#if plan}<ClosurePanel {app} /><ExportPanel {app} />{/if}
 
   {#if showEmpty}
     <section class="empty panel" style="pointer-events:none">
@@ -188,14 +198,16 @@
   {/if}
 
   <div class="dock">
-    {#if app.tool === 'wall' && app.rev >= 0 && app.wall.active}
+    {#if plan && app.tool === 'wall' && app.rev >= 0 && app.wall.active}
       <button class="btn primary" onpointerdown={(e) => { e.preventDefault(); app.wall.finish(); app.touch(); }}><Icon name="check" size={20} />Ukončit zeď</button>
     {/if}
     {#if app.wizardDone}
       <div class="toast ok"><Icon name="check" size={22} /><span>Průvodce prošel všechny rozměry</span><button class="btn" onclick={() => (app.wizardDone = false)}>OK</button></div>
     {/if}
-    <WizardBar {app} />
-    {#if app.dimEdit}
+    {#if plan}<WizardBar {app} />{/if}
+    {#if !plan}
+      <div class="toast" role="note"><Icon name="layers" size={22} /><span>Planner: zdi a otvory jsou jen ke čtení. Knihovna nábytku přijde v dalším kroku.</span></div>
+    {:else if app.dimEdit}
       {#if app.dimEdit.wallId}
         <div class="mv panel" style="padding:var(--sp-2) var(--sp-3)">
           <span class="label">Posune se</span>
@@ -219,7 +231,7 @@
     <div class="toast-pos"><div class="toast {toast.kind}" role="status"><Icon name={toast.kind === 'ok' ? 'check' : 'alert'} size={22} /><span>{toast.text}</span></div></div>
   {/if}
 
-  {#if app.menu && menuPos && (hasWallMenu || hasOpMenu)}
+  {#if plan && app.menu && menuPos && (hasWallMenu || hasOpMenu)}
     <div class="menu-layer" role="presentation" onpointerdown={() => (app.menu = null)}>
       <div class="menu panel" role="menu" tabindex="-1" style="left:{menuPos.x}px;top:{menuPos.y}px" onpointerdown={(e) => e.stopPropagation()}>
         {#if hasWallMenu}

@@ -6,7 +6,7 @@ import { OpeningTool } from '../tools/openingTool';
 import { parseCm, typeCm } from '../core/units';
 import { buildWizardItems, wizardProgress, type WizardItem } from '../core/solver/wizard';
 import { checkClosure, type ClosureIssue } from '../core/solver/closure';
-import { createFloor, deleteWallCommand, History, deleteOpeningCommand, resolveDimsCommand, setDiagonalCommand, OPENING_NAMES, setOpeningCommand, setOpeningOffsetCommand, type OpeningPatch, type OpeningKind, setRoomCommand, setWallCommand, setWallLengthCommand, splitWallCommand, type MoveEnd, type DrawWallOptions, type Command, type Floor, type Justify, type WallType } from '../core/model';
+import { createFloor, normalizeFloor, deleteWallCommand, History, deleteOpeningCommand, resolveDimsCommand, setDiagonalCommand, OPENING_NAMES, setOpeningCommand, setOpeningOffsetCommand, type OpeningPatch, type OpeningKind, setRoomCommand, setWallCommand, setWallLengthCommand, splitWallCommand, type MoveEnd, type DrawWallOptions, type Command, type Floor, type Justify, type WallType } from '../core/model';
 import { SelectTool } from '../tools/selectTool';
 import { gridStep, type Viewport } from '../render/viewport';
 import { WallTool } from '../tools/wallTool';
@@ -20,6 +20,8 @@ export class AppState {
   history = new History(createFloor());
   rev = $state(0);
   view = $state<Viewport>({ scale: 0.08, ox: 120, oy: 120 });
+  /** záložka: Půdorys (kreslení) nebo Planner (nábytek; zdi jen ke čtení) */
+  mode = $state<'plan' | 'planner'>('plan');
   tool = $state<ToolName>('wall');
   wallType = $state<WallType>('exterior');
   justify = $state<Justify>('inner');
@@ -70,6 +72,12 @@ export class AppState {
     this.wall.unit = 10; // zadávání v centimetrech
   }
 
+  setMode(m: 'plan' | 'planner'): void {
+    if (m === this.mode) return;
+    this.dimEdit = null; this.wizard.on = false; this.menu = null; this.showClosure = false; this.showExport = false;
+    this.opening.cancel(); this.wall.finish(); this.select.cancel();
+    this.mode = m; this.touch();
+  }
   get isOpeningTool(): boolean { return this.tool in OPENING_TOOLS; }
   get selectedOpening() {
     const s = this.selection;
@@ -288,14 +296,14 @@ export class AppState {
   changed(): void { this.rev++; this.save(); }
   undo(): void { this.wall.finish(); this.select.cancel(); if (this.history.undo()) this.changed(); }
   redo(): void { this.wall.finish(); this.select.cancel(); if (this.history.redo()) this.changed(); }
-  replaceFloor(f: Floor): void { this.select.selection = null; this.history = new History(f); this.wall.finish(); this.changed(); }
+  replaceFloor(f: Floor): void { this.select.selection = null; this.history = new History(normalizeFloor(f)); this.wall.finish(); this.changed(); }
   clear(): void { this.select.selection = null; this.history = new History(createFloor()); this.wall.finish(); this.changed(); }
 
   private save(): void { try { localStorage.setItem(KEY, JSON.stringify(this.history.floor)); } catch { /* bez úložiště */ } }
   private load(): void {
     try {
       const s = localStorage.getItem(KEY);
-      if (s) this.history = new History(JSON.parse(s) as Floor);
+      if (s) this.history = new History(normalizeFloor(JSON.parse(s) as Floor));
     } catch { /* poškozená data se ignorují */ }
   }
 }

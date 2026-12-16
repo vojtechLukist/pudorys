@@ -1,4 +1,4 @@
-import { createProject, type Floor, type Project } from '../core/model';
+import { createProject, normalizeFloor, type Floor, type Project } from '../core/model';
 
 export function exportJson(floor: Floor, name = 'Půdorys'): string {
   const p: Project = createProject(name || 'Půdorys');
@@ -9,7 +9,7 @@ export function exportJson(floor: Floor, name = 'Půdorys'): string {
 export function parseProject(text: string): Floor {
   const p = JSON.parse(text) as Project;
   if (p.version !== 1 || !Array.isArray(p.floors) || !p.floors[0]) throw new Error('Neplatný soubor projektu');
-  return p.floors[0];
+  return normalizeFloor(p.floors[0]);
 }
 
 interface DownloadsCap { save(o: { filename: string; data: Blob | string }): Promise<unknown> }

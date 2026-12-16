@@ -1,3 +1,4 @@
+import { collectionOf } from './project';
 import type { Collection, Floor } from './types';
 
 /**
@@ -15,7 +16,7 @@ export interface Command {
 }
 
 function list(floor: Floor, coll: Collection): { id: string }[] {
-  return floor[coll] as { id: string }[];
+  return collectionOf(floor, coll);
 }
 
 function apply(floor: Floor, op: Op): void {

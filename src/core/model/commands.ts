@@ -3,7 +3,7 @@ import { dist, dot, len, pointInPolygon, sub, type Pt } from '../geometry/vec';
 import { detectRooms } from '../geometry/rooms';
 import { solveFloor } from '../solver/solve';
 import { applyCommand, type Command, type Op } from './history';
-import { nextId } from './project';
+import { collectionOf, nextId } from './project';
 import { OPENING_PRESETS, WALL_PRESETS, type Collection, type Floor, type Justify, type Opening, type OpeningKind, type Room, type Status, type Wall, type WallType } from './types';
 
 /** Staví příkaz nad kopií patra, aby šlo (ne)vznikající id a indexy navazovat jedno na druhé. */
@@ -14,17 +14,17 @@ class Builder {
 
   private push(op: Op): void { this.ops.push(op); applyCommand(this.work, { label: '', ops: [op] }); }
   add<T extends { id: string }>(coll: Collection, item: T): T {
-    this.push({ t: 'add', coll, item, index: this.work[coll].length });
+    this.push({ t: 'add', coll, item, index: collectionOf(this.work, coll).length });
     return item;
   }
   remove(coll: Collection, id: string): void {
-    const l = this.work[coll] as { id: string }[];
+    const l = collectionOf(this.work, coll);
     const index = l.findIndex((i) => i.id === id);
     if (index < 0) return;
     this.push({ t: 'remove', coll, item: structuredClone(l[index]!), index });
   }
   patch(coll: Collection, id: string, after: Record<string, unknown>): void {
-    const cur = (this.work[coll] as unknown as Record<string, unknown>[]).find((i) => i.id === id);
+    const cur = (collectionOf(this.work, coll) as unknown as Record<string, unknown>[]).find((i) => i.id === id);
     if (!cur) return;
     const before: Record<string, unknown> = {};
     for (const k of Object.keys(after)) before[k] = structuredClone(cur[k]);

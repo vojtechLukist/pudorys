@@ -30,6 +30,10 @@ export interface DrawOpts {
   drawStyle?: { thickness: number; justify: 'inner' | 'center' | 'outer' };
   /** místnosti bez názvu a popisky v plátně */
   labels?: boolean;
+  /** zdi a otvory jen ke čtení (Planner): ztlumené */
+  muted?: boolean;
+  /** vykreslit vrstvu nábytku */
+  furniture?: boolean;
 }
 
 /** Vykreslí patro v architektonickém stylu. Žádná logika modelu – jen převod geometrie z core na tahy. */
@@ -46,6 +50,8 @@ export function drawFloor(ctx: CanvasRenderingContext2D, w: number, h: number, f
     ctx.closePath();
   };
 
+  ctx.save();
+  if (o.muted) ctx.globalAlpha = 0.5;
   const rooms = namedRooms(floor);
   for (const r of rooms) { path(r.polygon); ctx.fillStyle = t.room; ctx.fill(); }
 
@@ -74,6 +80,8 @@ export function drawFloor(ctx: CanvasRenderingContext2D, w: number, h: number, f
   }
 
   drawOpenings(ctx, floor, v, o, t);
+  ctx.restore();
+  if (o.furniture) drawFurniture(ctx, floor, v, t);
 
   // názvy a plochy místností
   if (o.labels !== false) {
@@ -126,6 +134,20 @@ export function drawFloor(ctx: CanvasRenderingContext2D, w: number, h: number, f
     if (snapped) { ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke(); }
     const label = `${fmtCm(p.length)}${p.typed ? ' ▌' : ''} cm · ${String(p.angleDeg).replace('.', ',')}°`;
     accentPill(ctx, (a.x + b.x) / 2, (a.y + b.y) / 2 - 24, label, t, 16);
+  }
+}
+
+/** Zatím jen zástupná značka (obrys + název); půdorysné symboly přijdou v P4. */
+function drawFurniture(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport, t: PlanTheme): void {
+  for (const f of floor.layers.furniture) {
+    const c = toScreen(v, f);
+    ctx.save();
+    ctx.translate(c.x, c.y); ctx.rotate((f.rotation * Math.PI) / 180);
+    const w = f.w * v.scale, d = f.d * v.scale;
+    ctx.fillStyle = t.room; ctx.fillRect(-w / 2, -d / 2, w, d);
+    ctx.lineWidth = 1.25; ctx.strokeStyle = t.ink; ctx.strokeRect(-w / 2, -d / 2, w, d);
+    ctx.restore();
+    if (w > 60) { ctx.font = `500 12px ${t.ui}`; ctx.fillStyle = t.roomText; ctx.textAlign = 'center'; ctx.fillText(f.name, c.x, c.y + 4); }
   }
 }
 
