@@ -2,6 +2,11 @@
 export interface Release { v: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
+  { v: '0.3.0', date: '2026-12-16', items: [
+    'Podkroví v půdorysu: čárkované vrstevnice výšek 1,20 / 1,50 / 2,20 m, nízká zóna pod první hranicí je podbarvená a šrafovaná, hřeben je čerchovaně se svou výškou.',
+    'U místnosti je vedle celkové plochy i plocha po pásmech výšky.',
+    'V panelu šikminy jde vrstevnice vypnout a změnit jejich hranice.',
+  ] },
   { v: '0.2.0', date: '2026-12-16', items: [
     'Podkroví: nový nástroj Šikmina. Klepněte na zeď, kde začíná šikmina; rovina dostane odhad (nadezdívka 100 cm, sklon 40°) a stoupá do místnosti.',
     'Sklon se dopočítá ze tří způsobů měření: výška stropu + vzdálenost, délka šikminy, nebo dvě výšky. Když čísla nesedí, ukáže se nesoulad v mm (i v Kontrole).',

@@ -3,8 +3,8 @@ import { History, addRoofPlaneCommand, createFloor, drawWallCommand, setFloorCom
 import { buildWizardItems } from '../solver/wizard';
 import { checkClosure } from '../solver/closure';
 import { detectRooms } from './rooms';
-import { areaBelow, areaByBand, contourSegments, distFromEave, heightAt, hitRoof, roofFromWall, roofMarker, measureMismatch, pitchFromMeasure, planeHeightAt, wallTopProfile } from './roof';
-import type { Pt } from './vec';
+import { areaBelow, belowPieces, ridgeSegments, areaByBand, contourSegments, distFromEave, heightAt, hitRoof, roofFromWall, roofMarker, measureMismatch, pitchFromMeasure, planeHeightAt, wallTopProfile } from './roof';
+import { signedArea, type Pt } from './vec';
 
 // Místnost 6000 × 5000, osa y dolů. Rovina 45° (tan = 1), pata ve výšce 1000.
 const ROOM: Pt[] = [{ x: 0, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: 5000 }, { x: 0, y: 5000 }];
@@ -278,5 +278,32 @@ describe('průvodce a kontrola s podkrovím', () => {
     h.undo();
     expect(h.floor.noFlatCeiling).toBeUndefined();
     expect(h.floor.ceilingHeight).toBe(2600);
+  });
+});
+
+describe('hřeben a kusy pod hranicí', () => {
+  it('sedlová střecha do špičky: hřeben uprostřed ve výšce 3500', () => {
+    const f = floorWith([north(), south()], { noFlatCeiling: true });
+    const r = ridgeSegments(f, ROOM);
+    expect(r).toHaveLength(1);
+    expect(r[0]!.h).toBe(3500);
+    expect(r[0]!.a.y).toBeCloseTo(2500, 6); expect(r[0]!.b.y).toBeCloseTo(2500, 6);
+    expect(Math.abs(r[0]!.a.x - r[0]!.b.x)).toBeCloseTo(6000, 6);
+  });
+  it('rovný strop hřeben uřízne, takže žádný není', () => {
+    expect(ridgeSegments(floorWith([north(), south()]), ROOM)).toEqual([]);
+  });
+  it('valba: nároží po úhlopříčce', () => {
+    const r = ridgeSegments(floorWith([north(), west()], { noFlatCeiling: true }), ROOM);
+    expect(r).toHaveLength(1);
+    const [a, b] = [r[0]!.a, r[0]!.b].sort((p, q) => p.x - q.x);
+    expect(a!.x).toBeCloseTo(0, 6); expect(a!.y).toBeCloseTo(0, 6);
+    expect(b!.x).toBeCloseTo(5000, 6); expect(b!.y).toBeCloseTo(5000, 6);
+  });
+  it('kusy pod hranicí dávají stejnou plochu jako areaBelow', () => {
+    const f = floorWith([north(), west()]);
+    const sum = belowPieces(f, ROOM, 1500).reduce((s, p) => s + Math.abs(signedArea(p)), 0) / 1e6;
+    expect(sum).toBeCloseTo(areaBelow(f, ROOM, 1500), 9);
+    expect(sum).toBeCloseTo(5.25, 6);
   });
 });

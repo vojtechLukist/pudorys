@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { RoofMeasure } from '../core/model';
+  import { DEFAULT_HEIGHT_CONTOURS, type RoofMeasure } from '../core/model';
   import type { AppState } from './store.svelte';
   import { fmtCm, parseCm } from '../core/units';
   import Icon from './Icon.svelte';
@@ -38,6 +38,12 @@
     bad = !app.setRoofMeasure({ method, values } as RoofMeasure);
   }
   function applyEave() { const v = parseCm(eave); if (v >= 0 && v <= 6000 && eave) { app.setRoofEave(v); eave = ''; } }
+  let contours = $state('');
+  const ks = $derived(app.floor.heightContours ?? DEFAULT_HEIGHT_CONTOURS);
+  function applyContours() {
+    const v = contours.split(/[\s;]+/).filter(Boolean).map(parseCm).filter((x) => x > 0);
+    if (v.length) { app.setContours(v); contours = ''; }
+  }
   const eaves = [60, 80, 100, 120, 140].map((c) => c * 10);
   const ceilings = [230, 240, 250, 260].map((c) => c * 10);
   const st = (s: string) => (s === 'estimated' ? 'odhad' : s === 'measured' ? 'změřeno' : 'dopočteno');
@@ -75,6 +81,13 @@
       {#if !app.floor.noFlatCeiling}
         <div class="seg wrap">{#each ceilings as t}<button class:on={app.floor.ceilingHeight === t} onclick={() => app.setCeiling({ ceilingHeight: t })}>{fmtCm(t)}</button>{/each}</div>
       {/if}
+    </div>
+
+    <div class="sect"><div class="label">Výšky v půdorysu</div>
+      <div class="row"><span>Vrstevnice, zóny a plochy</span><button class="switch" class:on={app.roofView} role="switch" aria-label="Zobrazit vrstevnice" aria-checked={app.roofView} onclick={() => (app.roofView = !app.roofView)}></button></div>
+      <div class="hint">Hranice: {ks.map((k) => fmtCm(k)).join(' · ')} cm</div>
+      <label class="field"><span class="pre">Jiné</span><input class="num" placeholder="120 150 220" bind:value={contours} onkeydown={(e) => e.key === 'Enter' && applyContours()} /><span class="unit">cm</span>{#if contours}<button class="go" onclick={applyContours}>OK</button>{/if}</label>
+      {#if app.floor.heightContours}<button class="btn sm" onclick={() => app.setContours(null)}>Výchozí hranice</button>{/if}
     </div>
 
     <div style="display:flex;gap:8px">

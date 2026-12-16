@@ -4,9 +4,9 @@ import type { OpeningPreview } from '../tools/openingTool';
 import type { ClosureIssue } from '../core/solver/closure';
 import { namedRooms } from '../core/geometry/rooms';
 import { computeWallGeometry } from '../core/geometry/walls';
-import { roofMarker } from '../core/geometry/roof';
+import { areaByBand, belowPieces, contourSegments, ridgeSegments, roofMarker } from '../core/geometry/roof';
 import { centroid, type Pt } from '../core/geometry/vec';
-import type { Floor, Wall } from '../core/model/types';
+import { DEFAULT_HEIGHT_CONTOURS, type Floor, type Wall } from '../core/model/types';
 import type { Hit } from '../core/geometry/hit';
 import type { WallPreview } from '../tools/wallTool';
 import { fmtCm } from '../core/units';
@@ -34,6 +34,8 @@ export interface DrawOpts {
   labels?: boolean;
   /** zdi a otvory jen ke čtení (Planner): ztlumené */
   muted?: boolean;
+  /** podkroví: vrstevnice výšek, nízké zóny, hřeben a plochy po pásmech (výchozí zapnuto) */
+  roofView?: boolean;
   /** vykreslit vrstvu nábytku */
   furniture?: boolean;
   /** Planner: vybraná položka, živá poloha tažené položky a „duch“ vkládané položky */
@@ -64,6 +66,8 @@ export function drawFloor(ctx: CanvasRenderingContext2D, w: number, h: number, f
   if (o.muted) ctx.globalAlpha = 0.5;
   const rooms = namedRooms(floor);
   for (const r of rooms) { path(r.polygon); ctx.fillStyle = t.room; ctx.fill(); }
+  const roofView = o.roofView !== false && !!floor.roofPlanes?.length;
+  if (roofView) drawRoofHeights(ctx, floor, rooms.map((r) => r.polygon), v, t);
 
   const g = computeWallGeometry(floor);
   const wallById = new Map<string, Wall>(floor.walls.map((x) => [x.id, x]));
@@ -103,6 +107,15 @@ export function drawFloor(ctx: CanvasRenderingContext2D, w: number, h: number, f
       ctx.textAlign = 'center';
       if (name) { ctx.font = `600 15px ${t.ui}`; ctx.fillStyle = t.roomText; ctx.fillText(name, c.x, c.y - 2); }
       ctx.font = `500 12px ${t.mono}`; ctx.fillStyle = t.roomSub; ctx.fillText(fmtM2(r.area), c.x, c.y + (name ? 16 : 4));
+      if (roofView) {
+        // plocha po pásmech výšky (jen pásma, která v místnosti jsou)
+        let yy = c.y + (name ? 30 : 18);
+        ctx.font = `500 11px ${t.mono}`; ctx.fillStyle = t.roomSub;
+        for (const b of areaByBand(floor, r.polygon).bands) {
+          if (b.area < 0.005) continue;
+          ctx.fillText(bandName(b.from, b.to) + ': ' + fmtM2(b.area), c.x, yy); yy += 13;
+        }
+      }
     }
   }
 
@@ -417,6 +430,45 @@ function drawOpenings(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport, 
 }
 
 /** Průvodce a kontrola: rozpracovaná úhlopříčka / tloušťka a značky nesouladů. */
+const fmtMeters = (mm: number) => (mm / 1000).toFixed(2).replace('.', ',');
+const bandName = (from: number, to: number) => (from === 0 ? 'pod ' + fmtMeters(to) : !Number.isFinite(to) ? 'od ' + fmtMeters(from) : fmtMeters(from) + '–' + fmtMeters(to));
+
+/** Vrstevnice výšek (čárkovaně se štítkem), podbarvení nízké zóny pod první hranicí a hřeben (čerchovaně). */
+function drawRoofHeights(ctx: CanvasRenderingContext2D, floor: Floor, rooms: Pt[][], v: Viewport, t: PlanTheme): void {
+  const S = (p: Pt) => toScreen(v, p);
+  const ks = [...(floor.heightContours ?? DEFAULT_HEIGHT_CONTOURS)].sort((a, b) => a - b);
+  for (const room of rooms) {
+    // nízká zóna: jemné podbarvení + šrafa
+    if (ks.length) {
+      for (const piece of belowPieces(floor, room, ks[0]!)) {
+        const pts = piece.map(S);
+        ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath();
+        ctx.save(); ctx.globalAlpha = 0.13; ctx.fillStyle = t.dimEst; ctx.fill(); ctx.restore();
+        ctx.save(); ctx.clip(); ctx.beginPath();
+        hatchSegments(pts, 9).forEach(([a, b]) => { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); });
+        ctx.lineWidth = 1; ctx.strokeStyle = t.dimEstLine; ctx.globalAlpha = 0.45; ctx.stroke(); ctx.restore();
+      }
+    }
+    for (const k of ks) {
+      const segs = contourSegments(floor, k, room);
+      ctx.setLineDash([7, 4]); ctx.lineWidth = 1.25; ctx.strokeStyle = t.glass; ctx.lineCap = 'butt';
+      ctx.beginPath(); for (const sg of segs) { const a = S(sg.a), b = S(sg.b); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } ctx.stroke(); ctx.setLineDash([]);
+      const longest = segs.reduce<typeof segs[number] | null>((m, sg) => (!m || Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y) ? sg : m), null);
+      if (longest && Math.hypot(longest.b.x - longest.a.x, longest.b.y - longest.a.y) * v.scale > 70) {
+        const m = S({ x: longest.a.x + (longest.b.x - longest.a.x) * 0.8, y: longest.a.y + (longest.b.y - longest.a.y) * 0.8 }); // mimo střed, kde je název a značka
+        textHalo(ctx, 'h ' + fmtMeters(k), m.x, m.y + 4, t.glass, t, false);
+      }
+    }
+    // hřeben
+    for (const r of ridgeSegments(floor, room)) {
+      const a = S(r.a), b = S(r.b);
+      ctx.setLineDash([12, 3, 2, 3]); ctx.lineWidth = 1.6; ctx.strokeStyle = t.ink;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]);
+      if (Math.hypot(b.x - a.x, b.y - a.y) > 90) textHalo(ctx, 'hřeben ' + fmtMeters(r.h), a.x + (b.x - a.x) * 0.2, a.y + (b.y - a.y) * 0.2 - 6, t.ink, t, false);
+    }
+  }
+}
+
 /** Šikminy: pata (tenká čára), šipka stoupání do místnosti a značka se sklonem a výškou paty. Odhad oranžově. */
 function drawRoofPlanes(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport, o: DrawOpts, t: PlanTheme): void {
   for (const rp of floor.roofPlanes ?? []) {

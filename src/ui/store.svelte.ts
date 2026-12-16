@@ -53,6 +53,8 @@ export class AppState {
   wizardDone = $state(false);
   showClosure = $state(false);
   showDims = $state(true);
+  /** podkroví: vrstevnice, nízké zóny, hřeben a plochy po pásmech */
+  roofView = $state(true);
   /** kontextové menu (dlouhý stisk): poloha na obrazovce */
   menu = $state<{ x: number; y: number } | null>(null);
   /** světlý / tmavý režim (výchozí podle systému) */
@@ -225,6 +227,11 @@ export class AppState {
   }
   setCeiling(p: { ceilingHeight?: number; noFlatCeiling?: boolean }): void {
     this.history.execute(setFloorCommand(this.floor, p.noFlatCeiling === false ? { ...p, noFlatCeiling: undefined } : p)); this.changed();
+  }
+  /** Výšky vrstevnic v mm (prázdné = výchozí 1,20 / 1,50 / 2,20 m). */
+  setContours(mm: number[] | null): void {
+    const v = mm ? [...new Set(mm.filter((x) => x > 0 && x <= 6000).map(Math.round))].sort((a, b) => a - b) : null;
+    this.history.execute(setFloorCommand(this.floor, { heightContours: v && v.length ? v : undefined })); this.changed();
   }
   openRoofEave(id: string): void { this.dimEdit = { roofEave: id, move: 'b', typed: '' }; this.touch(); }
   get isOpeningTool(): boolean { return this.tool in OPENING_TOOLS; }

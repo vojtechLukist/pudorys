@@ -183,16 +183,21 @@ function lowRegions(floor: Floor, k: number): Half[][] {
   return regs;
 }
 
-/** Plocha (m²) části polygonu `room`, kde je světlá výška menší než k. */
-export function areaBelow(floor: Floor, room: Pt[], k: number): number {
+/** Části polygonu `room`, kde je světlá výška menší než k (navzájem se nepřekrývají). */
+export function belowPieces(floor: Floor, room: Pt[], k: number): Pt[][] {
   const regs = lowRegions(floor, k);
-  let total = 0;
+  const out: Pt[][] = [];
   regs.forEach((reg, i) => {
     let pieces: Pt[][] = [reg.reduce((poly, h) => clipHalf(poly, h), room)];
     for (let j = 0; j < i; j++) pieces = pieces.flatMap((pc) => (pc.length < 3 ? [] : subtract(pc, regs[j]!)));
-    total += pieces.reduce((s, pc) => s + areaOf(pc), 0);
+    out.push(...pieces.filter((pc) => pc.length >= 3 && areaOf(pc) > 1));
   });
-  return total / 1e6;
+  return out;
+}
+
+/** Plocha (m²) části polygonu `room`, kde je světlá výška menší než k. */
+export function areaBelow(floor: Floor, room: Pt[], k: number): number {
+  return belowPieces(floor, room, k).reduce((s, pc) => s + areaOf(pc), 0) / 1e6;
 }
 
 export interface Band { from: number; to: number; area: number }
@@ -340,4 +345,46 @@ export function hitRoof(floor: Floor, at: Pt, tol: number): string | null {
     if (d <= tol * 1.4 && (!best || d < best.d)) best = { id: p.id, d };
   }
   return best?.id ?? null;
+}
+
+// ───────────────────────── hřeben ─────────────────────────
+
+export interface RidgeSegment { a: Pt; b: Pt; /** světlá výška na hřebeni, mm */ h: number }
+
+/**
+ * Hřeben (a nároží / úžlabí): přímka, kde se dvě roviny potkají ve stejné výšce, a to jen tam, kde je ta výška
+ * opravdu světlá výška (nepřebije ji rovný strop ani jiná rovina) a kde obě roviny platí.
+ */
+export function ridgeSegments(floor: Floor, clip: Pt[]): RidgeSegment[] {
+  const out: RidgeSegment[] = [];
+  const planes = floor.roofPlanes ?? [];
+  const c = clip.reduce((q, r) => ({ x: q.x + r.x / clip.length, y: q.y + r.y / clip.length }), { x: 0, y: 0 });
+  for (let i = 0; i < planes.length; i++) {
+    for (let j = i + 1; j < planes.length; j++) {
+      const p = planes[i]!, q = planes[j]!;
+      const ni = riseDir(p), nj = riseDir(q), ti = tanOf(p), tj = tanOf(q);
+      const grad = { x: ti * ni.x - tj * nj.x, y: ti * ni.y - tj * nj.y };
+      const gl = Math.hypot(grad.x, grad.y);
+      if (gl < 1e-9) continue;
+      const hi = (x: Pt) => p.eaveHeight.value + ti * distFromEave(p, x), hj = (x: Pt) => q.eaveHeight.value + tj * distFromEave(q, x);
+      const g0 = hi(c) - hj(c);
+      const base = { x: c.x - (g0 * grad.x) / (gl * gl), y: c.y - (g0 * grad.y) / (gl * gl) };
+      const d = { x: -grad.y / gl, y: grad.x / gl };
+      const ts = clip.map((r) => dot(d, sub(r, base)));
+      const lo = Math.min(...ts) - 1, hi2 = Math.max(...ts) + 1;
+      const A = { x: base.x + d.x * lo, y: base.y + d.y * lo }, B = { x: base.x + d.x * hi2, y: base.y + d.y * hi2 };
+      const cuts = [0, ...breakpoints(floor, A, B, [clip]), 1];
+      let prev: RidgeSegment | null = null;
+      for (let k = 0; k + 1 < cuts.length; k++) {
+        const mid = lerp(A, B, (cuts[k]! + cuts[k + 1]!) / 2);
+        const a = planeHeightAt(p, mid), b = planeHeightAt(q, mid);
+        const ok = a !== null && b !== null && Math.abs(a - b) < 0.5 && Math.abs(heightAt(floor, mid) - a) < 0.5 && pointInPolygon(mid, clip);
+        if (!ok) { prev = null; continue; }
+        const end = lerp(A, B, cuts[k + 1]!);
+        if (prev) prev.b = end;
+        else { prev = { a: lerp(A, B, cuts[k]!), b: end, h: Math.round(a!) }; out.push(prev); }
+      }
+    }
+  }
+  return out;
 }
