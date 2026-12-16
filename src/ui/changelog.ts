@@ -2,6 +2,9 @@
 export interface Release { v: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
+  { v: '0.5.1', date: '2026-12-16', items: [
+    'Uprostřed místností zůstal jen název a plocha. Plochy po pásmech výšky (podkroví) jsou teď v panelu vybrané místnosti.',
+  ] },
   { v: '0.5.0', date: '2026-12-16', items: [
     'Nový nástroj „Poznámka“ (text do výkresu): nadpis, popisek, popisek s odkazem (šipka) a pracovní poznámka (žlutý lísteček, ve výchozím stavu se netiskne).',
     'Text se píše na systémové klávesnici iPadu, i víceřádkový. Velikost písma je libovolná (v cm) s předvolbami S / M / L, jde tučně a otáčet po 90° i 15°.',

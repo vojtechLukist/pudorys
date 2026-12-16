@@ -4,7 +4,7 @@ import type { OpeningPreview } from '../tools/openingTool';
 import type { ClosureIssue } from '../core/solver/closure';
 import { namedRooms } from '../core/geometry/rooms';
 import { computeWallGeometry } from '../core/geometry/walls';
-import { areaByBand, belowPieces, contourSegments, dormerPoly, obstaclePoly, ridgeSegments, roofMarker, roofWindowGeom } from '../core/geometry/roof';
+import { belowPieces, contourSegments, dormerPoly, obstaclePoly, ridgeSegments, roofMarker, roofWindowGeom } from '../core/geometry/roof';
 import { centroid, type Pt } from '../core/geometry/vec';
 import { DEFAULT_HEIGHT_CONTOURS, OBSTACLE_NAMES, type Floor, type Wall } from '../core/model/types';
 import type { Hit } from '../core/geometry/hit';
@@ -110,15 +110,6 @@ export function drawFloor(ctx: CanvasRenderingContext2D, w: number, h: number, f
       ctx.textAlign = 'center';
       if (name) { ctx.font = `600 15px ${t.ui}`; ctx.fillStyle = t.roomText; ctx.fillText(name, c.x, c.y - 2); }
       ctx.font = `500 12px ${t.mono}`; ctx.fillStyle = t.roomSub; ctx.fillText(fmtM2(r.area), c.x, c.y + (name ? 16 : 4));
-      if (roofView) {
-        // plocha po pásmech výšky (jen pásma, která v místnosti jsou)
-        let yy = c.y + (name ? 30 : 18);
-        ctx.font = `500 11px ${t.mono}`; ctx.fillStyle = t.roomSub;
-        for (const b of areaByBand(floor, r.polygon).bands) {
-          if (b.area < 0.005) continue;
-          ctx.fillText(bandName(b.from, b.to) + ': ' + fmtM2(b.area), c.x, yy); yy += 13;
-        }
-      }
     }
   }
 
@@ -436,7 +427,6 @@ function drawOpenings(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport, 
 
 /** Průvodce a kontrola: rozpracovaná úhlopříčka / tloušťka a značky nesouladů. */
 const fmtMeters = (mm: number) => (mm / 1000).toFixed(2).replace('.', ',');
-const bandName = (from: number, to: number) => (from === 0 ? 'pod ' + fmtMeters(to) : !Number.isFinite(to) ? 'od ' + fmtMeters(from) : fmtMeters(from) + '–' + fmtMeters(to));
 
 /** Vrstevnice výšek (čárkovaně se štítkem), podbarvení nízké zóny pod první hranicí a hřeben (čerchovaně). */
 function drawRoofHeights(ctx: CanvasRenderingContext2D, floor: Floor, rooms: Pt[][], v: Viewport, t: PlanTheme): void {

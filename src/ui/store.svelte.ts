@@ -2,7 +2,7 @@ import { wallLength, type Hit } from '../core/geometry/hit';
 import { namedRoomAt } from '../core/geometry/rooms';
 import type { OpeningField } from '../core/geometry/dims';
 import { computeOpenings, nearestWall, swingsIntoRoom } from '../core/geometry/openings';
-import { measureMismatch, pitchFromMeasure, planeAtPoint, planeCoords, roofFromWall } from '../core/geometry/roof';
+import { areaByBand, measureMismatch, pitchFromMeasure, planeAtPoint, planeCoords, roofFromWall } from '../core/geometry/roof';
 import { addPartCommand, patchPartCommand, removePartCommand, OBSTACLE_NAMES, OBSTACLE_PRESETS, type Dormer, type Obstacle, type ObstacleKind, type RoofOpening, addRoofPlaneCommand, patchRoofPlaneCommand, removeRoofPlaneCommand, setFloorCommand, type RoofMeasure } from '../core/model';
 import { OpeningTool } from '../tools/openingTool';
 import { parseCm, typeCm } from '../core/units';
@@ -350,7 +350,7 @@ export class AppState {
     const s = this.selection;
     if (s?.kind !== 'room' || !s.at) return null;
     const r = namedRoomAt(this.floor, s.at);
-    return r ? { at: s.at, area: r.area, perimeter: r.perimeter, name: r.record?.name ?? '', type: r.record?.type ?? '', height: r.record?.height ?? null } : null;
+    return r ? { at: s.at, area: r.area, perimeter: r.perimeter, name: r.record?.name ?? '', type: r.record?.type ?? '', height: r.record?.height ?? null, bands: this.floor.roofPlanes?.length ? areaByBand(this.floor, r.polygon).bands.filter((b) => b.area >= 0.005) : [] } : null;
   }
   setRoom(p: { name?: string; type?: string; height?: number }): void {
     const s = this.selection; if (s?.kind !== 'room' || !s.at) return;

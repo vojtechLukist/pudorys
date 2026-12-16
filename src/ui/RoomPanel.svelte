@@ -13,6 +13,8 @@
   function applyHeight() { const v = parseCm(height); if (v >= 1000 && v <= 6000) app.setRoom({ height: v }); }
   $effect(() => { name = r?.name ?? ''; });
   const fmt = (v: number) => v.toFixed(2).replace('.', ',');
+  const m = (v: number) => fmt(v / 1000).replace(',00', '');
+  const band = (from: number, to: number) => (from === 0 ? 'pod ' + m(to) + ' m' : !Number.isFinite(to) ? 'od ' + m(from) + ' m' : m(from) + '–' + m(to) + ' m');
 </script>
 
 {#if r}
@@ -21,6 +23,7 @@
     <div class="sect tight">
       <div class="stat"><span>Plocha</span><b>{fmt(r.area)} m²</b></div>
       <div class="stat"><span>Obvod</span><b>{fmt(r.perimeter)} m</b></div>
+      {#each r.bands as b}<div class="stat"><span>Plocha {band(b.from, b.to)}</span><b>{fmt(b.area)} m²</b></div>{/each}
     </div>
     <div class="sect"><div class="label">Typ</div>
       <div class="seg wrap">{#each types as [v, n]}<button class:on={r.type === v} onclick={() => app.setRoom({ type: v, name: n })}>{n}</button>{/each}</div>
