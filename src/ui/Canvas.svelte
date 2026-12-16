@@ -1,5 +1,6 @@
 <script lang="ts">
   import { WALL_PRESETS } from '../core/model';
+  import { pointInFurniture } from '../core/furniture/geometry';
   import { onMount } from 'svelte';
   import { drawFloor } from '../render/draw';
   import { pan, pinch, toWorld, zoomAt, type Viewport } from '../render/viewport';
@@ -20,7 +21,7 @@
       const ctx = canvas?.getContext('2d');
       if (!ctx || !w) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawFloor(ctx, w, h, app.floor, app.view, { theme: theme(), showDims: app.showDims && app.mode === 'plan', muted: app.mode === 'planner', furniture: app.mode === 'planner', furnitureSel: app.pl.selectedId, furnitureDrag: app.pl.dragPos, furnitureGhost: app.pl.armed && app.pl.hoverPt ? { w: app.pl.armed.w, d: app.pl.armed.d, shape: app.pl.armed.shape, ...app.pl.hoverPt } : null, grid: app.snapGrid, preview: app.wall.preview(), selection: app.mode === 'plan' && app.tool === 'select' ? app.selection : null, dimEdit: app.dimEdit ? { wallId: app.dimEdit.wallId, opening: app.dimEdit.opening, diag: app.dimEdit.diag, thick: app.dimEdit.thick, typed: app.dimEdit.typed } : null, issues: app.closureIssues, drawStyle: { thickness: WALL_PRESETS[app.wallType].thickness, justify: app.justify }, openingPreview: app.isOpeningTool ? app.opening.preview : null });
+      drawFloor(ctx, w, h, app.floor, app.view, { theme: theme(), showDims: app.showDims && app.mode === 'plan', muted: app.mode === 'planner', furniture: app.mode === 'planner', furnitureSel: app.pl.selectedId, furnitureDrag: app.pl.dragPos, furnitureRot: app.pl.rotPreview, furnitureGhost: app.pl.armed && app.pl.hoverPt ? { w: app.pl.armed.w, d: app.pl.armed.d, shape: app.pl.armed.shape, ...app.pl.hoverPt } : null, grid: app.snapGrid, preview: app.wall.preview(), selection: app.mode === 'plan' && app.tool === 'select' ? app.selection : null, dimEdit: app.dimEdit ? { wallId: app.dimEdit.wallId, opening: app.dimEdit.opening, diag: app.dimEdit.diag, thick: app.dimEdit.thick, typed: app.dimEdit.typed } : null, issues: app.closureIssues, drawStyle: { thickness: WALL_PRESETS[app.wallType].thickness, justify: app.justify }, openingPreview: app.isOpeningTool ? app.opening.preview : null });
     });
   }
   $effect(() => { void app.rev; void app.view.scale; void app.view.ox; void app.view.oy; void app.snapGrid; void app.dimEdit?.typed; void app.dimEdit?.wallId; void app.dimEdit?.diag; void app.dimEdit?.thick; void app.theme; void app.showDims; void app.mode; if (themeKey !== app.theme) themeVal = undefined; redraw(); });
@@ -44,6 +45,14 @@
   /** Planner, dotyk: položka zasažená prstem při stisku a bod stisku (tažení položky místo posunu plátna) */
   let plHit: string | null = null;
   let plStart = { x: 0, y: 0 };
+  const fingerDeg = (p: { x: number; y: number }, q: { x: number; y: number }) => (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI;
+  /** Planner: dva prsty na vybrané (odemčené) položce ji otáčejí s přichycením po 15°; jinde je to zoom. */
+  function startRotate() {
+    const sel = app.pl.selected; if (!sel || sel.locked) return;
+    const [a, b] = [...touches.values()]; if (!a || !b) return;
+    const tol = 14 / app.view.scale;
+    if (pointInFurniture(sel, toWorld(app.view, a), tol) || pointInFurniture(sel, toWorld(app.view, b), tol)) app.pl.beginRotate(sel.id, fingerDeg(a, b));
+  }
   let lastTap = 0;
   let lastTapPos = { x: -999, y: -999 };
   /** Dvojklepnutí = druhé klepnutí do 300 ms na tomtéž místě (≤ 16 px). */
@@ -82,7 +91,7 @@
       if (!gesture) gesture = { moved: false, dist: 0, start: performance.now(), maxFingers: 0 };
       gesture.maxFingers = Math.max(gesture.maxFingers, touches.size);
       if (touches.size === 1) armLong(e); else clearLong();
-      if (app.mode === 'planner') { plHit = touches.size === 1 ? app.pl.hitAt(world(e))?.id ?? null : null; plStart = world(e); if (touches.size > 1) app.pl.up(); }
+      if (app.mode === 'planner') { plHit = touches.size === 1 ? app.pl.hitAt(world(e))?.id ?? null : null; plStart = world(e); if (touches.size > 1) app.pl.up(); if (touches.size === 2) startRotate(); }
       if (drawsWith(e) && touches.size === 1) { drawingId = e.pointerId; app.wall.down(world(e)); app.touch(); }
       else if (drawingId !== null) { drawingId = null; }
       return;
@@ -114,7 +123,8 @@
         const ids = [...touches.keys()]; const a0 = touches.get(ids[0]!)!, b0 = touches.get(ids[1]!)!;
         touches.set(e.pointerId, cur);
         const a1 = touches.get(ids[0]!)!, b1 = touches.get(ids[1]!)!;
-        app.view = pinch(app.view, a0, b0, a1, b1);
+        if (app.mode === 'planner' && app.pl.rotating) { app.pl.rotateTo(fingerDeg(a1, b1)); if (gesture) gesture.moved = true; app.touch(); }
+        else app.view = pinch(app.view, a0, b0, a1, b1);
       } else if (touches.size === 1) {
         app.view = pan(app.view, cur.x - prev.x, cur.y - prev.y);
         touches.set(e.pointerId, cur);
@@ -137,6 +147,7 @@
     if (e.pointerType === 'touch') {
       const wasDrawing = drawingId === e.pointerId;
       touches.delete(e.pointerId);
+      if (app.mode === 'planner' && app.pl.rotating) { app.pl.endRotate(); app.touch(); plHit = null; if (gesture) gesture.moved = true; }
       if (app.mode === 'planner' && app.pl.dragging) { app.pl.up(); app.touch(); plHit = null; if (touches.size === 0) gesture = null; return; }
       if (wasDrawing) {
         drawingId = null;

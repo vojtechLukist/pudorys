@@ -1,5 +1,5 @@
 import { furnitureFrom, type CatalogItem } from '../core/furniture/catalog';
-import { furnitureAt } from '../core/furniture/geometry';
+import { furnitureAt, normAngle } from '../core/furniture/geometry';
 import { namedRoomAt } from '../core/geometry/rooms';
 import type { Pt } from '../core/geometry/vec';
 import { addFurnitureCommand, patchFurnitureCommand } from '../core/model/furniture';
@@ -29,10 +29,32 @@ export class FurnitureTool {
   roomCtx: { id: string | null; type: string | null; name: string } | null = null;
   /** tažená položka: živá poloha */
   dragPos: { id: string; x: number; y: number } | null = null;
+  /** dvouprstové otočení: živý úhel (přichycený po 15°) */
+  rotPreview: { id: string; rotation: number } | null = null;
+  private rot: { id: string; start: number; base: number } | null = null;
   private grab: { id: string; dx: number; dy: number; x0: number; y0: number } | null = null;
 
   constructor(private host: FurnitureToolHost) {}
 
+  get rotating(): boolean { return !!this.rot; }
+  /** Začne otáčet vybranou položku; `fingerDeg` je úhel spojnice prstů na obrazovce. */
+  beginRotate(id: string, fingerDeg: number): void {
+    const f = this.host.floor().layers.furniture.find((x) => x.id === id);
+    if (!f || f.locked) return;
+    this.endDrag();
+    this.rot = { id, start: fingerDeg, base: f.rotation };
+    this.rotPreview = { id, rotation: f.rotation };
+  }
+  rotateTo(fingerDeg: number): void {
+    const r = this.rot; if (!r) return;
+    this.rotPreview = { id: r.id, rotation: normAngle(r.base + fingerDeg - r.start, 15) };
+  }
+  endRotate(): void {
+    const p = this.rotPreview, r = this.rot;
+    this.rot = null; this.rotPreview = null;
+    if (!p || !r || p.rotation === r.base) return;
+    this.host.execute(patchFurnitureCommand(this.host.floor(), p.id, { rotation: p.rotation }));
+  }
   get dragging(): boolean { return !!this.dragPos; }
   get selected(): Furniture | null { return this.host.floor().layers.furniture.find((f) => f.id === this.selectedId) ?? null; }
 
@@ -103,7 +125,7 @@ export class FurnitureTool {
     if (room) this.roomCtx = room;
   }
 
-  cancel(): void { this.endDrag(); this.armed = null; this.hoverPt = null; }
+  cancel(): void { this.endRotate(); this.endDrag(); this.armed = null; this.hoverPt = null; }
   /** Zahodí výběr, který už neplatí (položka smazána / Zpět). */
   validate(): void { if (this.selectedId && !this.selected) this.selectedId = null; }
 }

@@ -37,6 +37,7 @@ export interface DrawOpts {
   /** Planner: vybraná položka, živá poloha tažené položky a „duch“ vkládané položky */
   furnitureSel?: string | null;
   furnitureDrag?: { id: string; x: number; y: number } | null;
+  furnitureRot?: { id: string; rotation: number } | null;
   furnitureGhost?: { w: number; d: number; shape?: 'rect' | 'circle'; x: number; y: number } | null;
 }
 
@@ -153,7 +154,8 @@ function drawFurniture(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport,
     const pos = drag && drag.id === f.id ? drag : f;
     const c = toScreen(v, pos);
     ctx.save();
-    ctx.translate(c.x, c.y); ctx.rotate((f.rotation * Math.PI) / 180);
+    const rot = o.furnitureRot && o.furnitureRot.id === f.id ? o.furnitureRot.rotation : f.rotation;
+    ctx.translate(c.x, c.y); ctx.rotate((rot * Math.PI) / 180);
     const w = f.w * v.scale, d = f.d * v.scale, circle = f.shape === 'circle';
     shapePath(ctx, w, d, circle); ctx.fillStyle = t.paper; ctx.fill(); ctx.fillStyle = t.room; ctx.fill();
     ctx.lineWidth = 1.25; ctx.strokeStyle = t.ink; ctx.stroke();
@@ -163,6 +165,7 @@ function drawFurniture(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport,
       ctx.font = `500 12px ${t.ui}`; ctx.fillStyle = t.roomText; ctx.textAlign = 'center';
       ctx.fillText(f.name, c.x, c.y + 4);
     }
+    if (o.furnitureRot && o.furnitureRot.id === f.id) accentPill(ctx, c.x, c.y - Math.max(w, d) / 2 - 24, rot + '°', t, 16);
     if (f.locked) { ctx.font = `600 11px ${t.ui}`; ctx.fillStyle = t.roomSub; ctx.fillText('zamčeno', c.x, c.y + 19); }
   }
   const g = o.furnitureGhost;
