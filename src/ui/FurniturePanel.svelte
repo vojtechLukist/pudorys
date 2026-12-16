@@ -40,6 +40,10 @@
         <button onclick={() => app.rotateFurniture(15)}>+15°</button>
       </div>
     </div>
+    {#if f.catalogId === 'sofa-corner'}
+      <div class="sect"><div class="label">Strana ramene</div>
+        <div class="seg"><button class:on={f.side === 'L'} onclick={() => app.setFurniture({ side: 'L' })}>Levá</button><button class:on={f.side !== 'L'} onclick={() => app.setFurniture({ side: 'R' })}>Pravá</button></div></div>
+    {/if}
     <div class="row"><span>Zamknout</span><button class="switch" class:on={f.locked} role="switch" aria-label="Zamknout" aria-checked={f.locked} onclick={() => app.setFurniture({ locked: !f.locked })}></button></div>
     <button class="btn" onclick={() => app.duplicateFurniture()}><Icon name="layers" size={20} />Duplikovat</button>
     <button class="btn" onclick={() => app.saveTemplate()}><Icon name="file" size={20} />Uložit jako šablonu</button>

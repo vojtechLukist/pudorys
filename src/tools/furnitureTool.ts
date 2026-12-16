@@ -14,7 +14,7 @@ export interface FurnitureToolHost {
 }
 
 /** Položka vybraná v knihovně, čeká na klepnutí do plátna (katalog nebo vlastní šablona). */
-export type Armed = Pick<CatalogItem, 'id' | 'name' | 'category' | 'shape' | 'w' | 'd' | 'h' | 'clearance'>;
+export type Armed = Pick<CatalogItem, 'id' | 'name' | 'category' | 'shape' | 'w' | 'd' | 'h' | 'clearance' | 'base'>;
 
 /**
  * Nástroj Planneru: klepnutí vybere položku nebo (po výběru v knihovně) vloží novou, tažení položku posune.

@@ -10,6 +10,7 @@ import type { Hit } from '../core/geometry/hit';
 import type { WallPreview } from '../tools/wallTool';
 import { fmtCm } from '../core/units';
 import { gridStep, toScreen, type Viewport } from './viewport';
+import { drawFurnitureSymbol, hasSymbol } from './furnitureSymbols';
 import { LIGHT_THEME, type PlanTheme } from './theme';
 
 const fmtM2 = (v: number) => v.toFixed(2).replace('.', ',') + ' m²';
@@ -38,7 +39,7 @@ export interface DrawOpts {
   furnitureSel?: string | null;
   furnitureDrag?: { id: string; x: number; y: number } | null;
   furnitureRot?: { id: string; rotation: number } | null;
-  furnitureGhost?: { w: number; d: number; shape?: 'rect' | 'circle'; x: number; y: number } | null;
+  furnitureGhost?: { catalogId: string | null; side?: 'L' | 'R'; w: number; d: number; shape?: 'rect' | 'circle'; x: number; y: number } | null;
 }
 
 /** Vykreslí patro v architektonickém stylu. Žádná logika modelu – jen převod geometrie z core na tahy. */
@@ -157,11 +158,10 @@ function drawFurniture(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport,
     const rot = o.furnitureRot && o.furnitureRot.id === f.id ? o.furnitureRot.rotation : f.rotation;
     ctx.translate(c.x, c.y); ctx.rotate((rot * Math.PI) / 180);
     const w = f.w * v.scale, d = f.d * v.scale, circle = f.shape === 'circle';
-    shapePath(ctx, w, d, circle); ctx.fillStyle = t.paper; ctx.fill(); ctx.fillStyle = t.room; ctx.fill();
-    ctx.lineWidth = 1.25; ctx.strokeStyle = t.ink; ctx.stroke();
+    drawFurnitureSymbol(ctx, f, t, v.scale);
     if (o.furnitureSel === f.id) { shapePath(ctx, w + 6, d + 6, circle); ctx.lineWidth = 2; ctx.strokeStyle = t.select; ctx.stroke(); }
     ctx.restore();
-    if (w > 60) {
+    if (w > 60 && !hasSymbol(f.catalogId)) {
       ctx.font = `500 12px ${t.ui}`; ctx.fillStyle = t.roomText; ctx.textAlign = 'center';
       ctx.fillText(f.name, c.x, c.y + 4);
     }
@@ -172,8 +172,9 @@ function drawFurniture(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport,
   if (g) {
     const c = toScreen(v, g);
     ctx.save(); ctx.translate(c.x, c.y); ctx.globalAlpha = 0.55;
+    drawFurnitureSymbol(ctx, g, t, v.scale);
     shapePath(ctx, g.w * v.scale, g.d * v.scale, g.shape === 'circle');
-    ctx.fillStyle = t.paper; ctx.fill(); ctx.setLineDash([6, 4]); ctx.lineWidth = 2; ctx.strokeStyle = t.select; ctx.stroke();
+    ctx.setLineDash([6, 4]); ctx.lineWidth = 2; ctx.strokeStyle = t.select; ctx.stroke();
     ctx.restore();
   }
 }

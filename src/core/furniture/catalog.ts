@@ -8,6 +8,8 @@ export interface CatalogItem {
   shape?: 'rect' | 'circle';
   w: number; d: number; h: number;
   clearance: Furniture['clearance'];
+  /** u vlastní šablony: id katalogové položky, podle které se kreslí značka */
+  base?: string;
 }
 
 export const CATALOG: CatalogItem[] = raw.items as CatalogItem[];
@@ -32,8 +34,8 @@ export const itemsIn = (cat: FurnitureCategory, catalog: CatalogItem[] = CATALOG
 /** Nová položka z katalogu (bez id – doplní se při vložení). */
 export function furnitureFrom(item: CatalogItem, at: { x: number; y: number }, room: string | null = null): Omit<Furniture, 'id'> {
   return {
-    catalogId: item.id, name: item.name, category: item.category, shape: item.shape ?? 'rect',
-    w: item.w, d: item.d, h: item.h, x: Math.round(at.x), y: Math.round(at.y), rotation: 0,
+    catalogId: item.base ?? item.id, name: item.name, category: item.category, shape: item.shape ?? 'rect',
+    ...(item.id === 'sofa-corner' || item.base === 'sofa-corner' ? { side: 'R' as const } : {}), w: item.w, d: item.d, h: item.h, x: Math.round(at.x), y: Math.round(at.y), rotation: 0,
     room, wall: null, clearance: { ...item.clearance }, locked: false, connections: [],
   };
 }

@@ -74,6 +74,8 @@ export interface Furniture {
   category: FurnitureCategory;
   /** tvar půdorysu (výchozí obdélník); u kruhu je w = d = průměr */
   shape?: 'rect' | 'circle';
+  /** strana ramene rohové sedačky (L / P) */
+  side?: 'L' | 'R';
   w: number; d: number; h: number;
   x: number; y: number;
   rotation: number;

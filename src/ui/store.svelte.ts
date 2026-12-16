@@ -105,7 +105,7 @@ export class AppState {
     const f = this.pl.selected; if (!f) return;
     this.history.execute(patchFurnitureCommand(this.floor, f.id, p)); this.changed();
   }
-  setFurniture(p: { name?: string; w?: number; d?: number; h?: number; locked?: boolean }): void {
+  setFurniture(p: { name?: string; w?: number; d?: number; h?: number; locked?: boolean; side?: 'L' | 'R' }): void {
     const f = this.pl.selected; if (!f) return;
     const q: Partial<Furniture> = { ...p };
     if (f.shape === 'circle' && (p.w || p.d)) { q.w = q.d = (p.w ?? p.d)!; }
@@ -127,7 +127,7 @@ export class AppState {
   }
   saveTemplate(): void {
     const f = this.pl.selected; if (!f) return;
-    const t: Armed = { id: 'mine-' + Date.now().toString(36), name: f.name, category: f.category, shape: f.shape ?? 'rect', w: f.w, d: f.d, h: f.h, clearance: { ...f.clearance } };
+    const t: Armed = { id: 'mine-' + Date.now().toString(36), base: f.catalogId ?? undefined, name: f.name, category: f.category, shape: f.shape ?? 'rect', w: f.w, d: f.d, h: f.h, clearance: { ...f.clearance } };
     this.templates = [...this.templates, t];
     try { localStorage.setItem('pudorys.furnTemplates', JSON.stringify(this.templates)); } catch { /* ok */ }
   }
