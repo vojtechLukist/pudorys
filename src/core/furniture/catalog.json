@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "note": "Rozměry v mm. Volná zóna (clearance) je v místních souřadnicích položky: front = směr +y při otočení 0, back = strana u zdi. Katalog jde rozšiřovat bez zásahu do kódu.",
+  "items": [
+    { "id": "bed-90",  "name": "Postel 90×200",  "category": "bedroom", "w": 900,  "d": 2000, "h": 450, "clearance": { "front": 600, "left": 600, "right": 600, "back": 0 } },
+    { "id": "bed-140", "name": "Postel 140×200", "category": "bedroom", "w": 1400, "d": 2000, "h": 450, "clearance": { "front": 600, "left": 600, "right": 600, "back": 0 } },
+    { "id": "bed-160", "name": "Postel 160×200", "category": "bedroom", "w": 1600, "d": 2000, "h": 450, "clearance": { "front": 600, "left": 600, "right": 600, "back": 0 } },
+    { "id": "bed-180", "name": "Postel 180×200", "category": "bedroom", "w": 1800, "d": 2000, "h": 450, "clearance": { "front": 600, "left": 600, "right": 600, "back": 0 } },
+    { "id": "bed-200", "name": "Postel 200×200", "category": "bedroom", "w": 2000, "d": 2000, "h": 450, "clearance": { "front": 600, "left": 600, "right": 600, "back": 0 } },
+    { "id": "bed-custom", "name": "Postel vlastní", "category": "bedroom", "w": 1600, "d": 2000, "h": 450, "clearance": { "front": 600, "left": 600, "right": 600, "back": 0 } },
+    { "id": "nightstand", "name": "Noční stolek", "category": "bedroom", "w": 450, "d": 400, "h": 450, "clearance": { "front": 0, "left": 0, "right": 0, "back": 0 } },
+    { "id": "wardrobe", "name": "Šatní skříň", "category": "bedroom", "w": 1200, "d": 600, "h": 2200, "clearance": { "front": 800, "left": 0, "right": 0, "back": 0 } },
+    { "id": "dresser", "name": "Komoda", "category": "bedroom", "w": 1000, "d": 450, "h": 900, "clearance": { "front": 600, "left": 0, "right": 0, "back": 0 } },
+
+    { "id": "sofa-3", "name": "Sedačka 3místná", "category": "living", "w": 2200, "d": 950, "h": 850, "clearance": { "front": 600, "left": 0, "right": 0, "back": 0 } },
+    { "id": "sofa-corner", "name": "Rohová sedačka", "category": "living", "w": 2600, "d": 1800, "h": 850, "clearance": { "front": 600, "left": 0, "right": 0, "back": 0 } },
+    { "id": "coffee-table", "name": "Konferenční stolek", "category": "living", "w": 1100, "d": 600, "h": 450, "clearance": { "front": 0, "left": 0, "right": 0, "back": 0 } },
+    { "id": "tv-stand", "name": "TV stolek", "category": "living", "w": 1800, "d": 400, "h": 500, "clearance": { "front": 0, "left": 0, "right": 0, "back": 0 } },
+
+    { "id": "dining-table", "name": "Stůl", "category": "dining", "w": 1600, "d": 900, "h": 750, "clearance": { "front": 750, "left": 750, "right": 750, "back": 750 } },
+    { "id": "round-table", "name": "Kulatý stůl", "category": "dining", "shape": "circle", "w": 1100, "d": 1100, "h": 750, "clearance": { "front": 750, "left": 750, "right": 750, "back": 750 } },
+
+    { "id": "base-cabinet", "name": "Spodní skříňka", "category": "kitchen", "w": 600, "d": 600, "h": 850, "clearance": { "front": 1200, "left": 0, "right": 0, "back": 0 } },
+    { "id": "sink-600", "name": "Dřez 60", "category": "kitchen", "w": 600, "d": 600, "h": 850, "clearance": { "front": 1200, "left": 0, "right": 0, "back": 0 } },
+    { "id": "sink-800", "name": "Dřez 80", "category": "kitchen", "w": 800, "d": 600, "h": 850, "clearance": { "front": 1200, "left": 0, "right": 0, "back": 0 } },
+    { "id": "dishwasher", "name": "Myčka", "category": "kitchen", "w": 600, "d": 600, "h": 850, "clearance": { "front": 1200, "left": 0, "right": 0, "back": 0 } },
+    { "id": "hob-oven", "name": "Varná deska + trouba", "category": "kitchen", "w": 600, "d": 600, "h": 850, "clearance": { "front": 1200, "left": 0, "right": 0, "back": 0 } },
+    { "id": "fridge", "name": "Lednice", "category": "kitchen", "w": 600, "d": 650, "h": 1850, "clearance": { "front": 1200, "left": 0, "right": 0, "back": 0 } },
+    { "id": "island", "name": "Ostrůvek", "category": "kitchen", "w": 1800, "d": 900, "h": 900, "clearance": { "front": 1000, "left": 1000, "right": 1000, "back": 1000 } },
+
+    { "id": "wc", "name": "WC závěsné", "category": "bathroom", "w": 360, "d": 540, "h": 400, "clearance": { "front": 600, "left": 200, "right": 200, "back": 0 } },
+    { "id": "washbasin", "name": "Umyvadlo", "category": "bathroom", "w": 600, "d": 450, "h": 850, "clearance": { "front": 600, "left": 0, "right": 0, "back": 0 } },
+    { "id": "shower", "name": "Sprchový kout", "category": "bathroom", "w": 900, "d": 900, "h": 2000, "clearance": { "front": 600, "left": 0, "right": 0, "back": 0 } },
+    { "id": "bathtub", "name": "Vana", "category": "bathroom", "w": 1700, "d": 750, "h": 570, "clearance": { "front": 600, "left": 0, "right": 0, "back": 0 } },
+    { "id": "washer", "name": "Pračka / sušička", "category": "bathroom", "w": 600, "d": 600, "h": 850, "clearance": { "front": 800, "left": 0, "right": 0, "back": 0 } },
+
+    { "id": "desk", "name": "Psací stůl", "category": "other", "w": 1400, "d": 700, "h": 750, "clearance": { "front": 800, "left": 0, "right": 0, "back": 0 } },
+    { "id": "generic-rect", "name": "Obdélník", "category": "other", "w": 1000, "d": 600, "h": 800, "clearance": { "front": 0, "left": 0, "right": 0, "back": 0 } },
+    { "id": "generic-circle", "name": "Kruh", "category": "other", "shape": "circle", "w": 800, "d": 800, "h": 800, "clearance": { "front": 0, "left": 0, "right": 0, "back": 0 } }
+  ]
+}

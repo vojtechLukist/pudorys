@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  let { typed, active, onkey, prompt = 'Zadejte délku zdi v cm…', idle = 'Klepněte Pencilem a začněte zeď', nextLabel = 'Další zeď', oncancel, onprev }:
-    { typed: string; active: boolean; onkey: (k: string) => void; prompt?: string; idle?: string; nextLabel?: string; oncancel?: () => void; onprev?: () => void } = $props();
+  let { typed, active, onkey, prompt = 'Zadejte délku zdi v cm…', idle = 'Klepněte Pencilem a začněte zeď', nextLabel = 'Další zeď', unit = 'cm', oncancel, onprev }:
+    { typed: string; active: boolean; onkey: (k: string) => void; prompt?: string; idle?: string; nextLabel?: string; unit?: string; oncancel?: () => void; onprev?: () => void } = $props();
   const press = (k: string) => (e: PointerEvent) => { e.preventDefault(); onkey(k); };
 </script>
 
@@ -9,7 +9,7 @@
   <div class="kp-display">
     <div class="what"><small>{active ? 'Zadání rozměru' : 'Připraveno'}</small><b>{active ? prompt : idle}</b></div>
     <div class="kp-value">
-      {#if active && typed}{typed}<span class="caret"></span>{:else if active}<span class="caret"></span>{:else}<span style="color:var(--text-disabled)">—</span>{/if}<span class="u">cm</span>
+      {#if active && typed}{typed}<span class="caret"></span>{:else if active}<span class="caret"></span>{:else}<span style="color:var(--text-disabled)">—</span>{/if}<span class="u">{unit}</span>
     </div>
     {#if onprev}<button class="btn icon ghost" aria-label="Předchozí" onpointerdown={(e) => { e.preventDefault(); onprev?.(); }}><Icon name="chevronLeft" /></button>{/if}
     {#if oncancel}<button class="btn icon ghost" aria-label="Zavřít" onpointerdown={(e) => { e.preventDefault(); oncancel?.(); }}><Icon name="x" /></button>{/if}

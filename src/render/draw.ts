@@ -34,6 +34,10 @@ export interface DrawOpts {
   muted?: boolean;
   /** vykreslit vrstvu nábytku */
   furniture?: boolean;
+  /** Planner: vybraná položka, živá poloha tažené položky a „duch“ vkládané položky */
+  furnitureSel?: string | null;
+  furnitureDrag?: { id: string; x: number; y: number } | null;
+  furnitureGhost?: { w: number; d: number; shape?: 'rect' | 'circle'; x: number; y: number } | null;
 }
 
 /** Vykreslí patro v architektonickém stylu. Žádná logika modelu – jen převod geometrie z core na tahy. */
@@ -81,7 +85,7 @@ export function drawFloor(ctx: CanvasRenderingContext2D, w: number, h: number, f
 
   drawOpenings(ctx, floor, v, o, t);
   ctx.restore();
-  if (o.furniture) drawFurniture(ctx, floor, v, t);
+  if (o.furniture) drawFurniture(ctx, floor, v, t, o);
 
   // názvy a plochy místností
   if (o.labels !== false) {
@@ -138,16 +142,36 @@ export function drawFloor(ctx: CanvasRenderingContext2D, w: number, h: number, f
 }
 
 /** Zatím jen zástupná značka (obrys + název); půdorysné symboly přijdou v P4. */
-function drawFurniture(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport, t: PlanTheme): void {
+function shapePath(ctx: CanvasRenderingContext2D, w: number, d: number, circle: boolean): void {
+  ctx.beginPath();
+  if (circle) ctx.ellipse(0, 0, w / 2, d / 2, 0, 0, Math.PI * 2); else ctx.rect(-w / 2, -d / 2, w, d);
+}
+
+function drawFurniture(ctx: CanvasRenderingContext2D, floor: Floor, v: Viewport, t: PlanTheme, o: DrawOpts): void {
+  const drag = o.furnitureDrag;
   for (const f of floor.layers.furniture) {
-    const c = toScreen(v, f);
+    const pos = drag && drag.id === f.id ? drag : f;
+    const c = toScreen(v, pos);
     ctx.save();
     ctx.translate(c.x, c.y); ctx.rotate((f.rotation * Math.PI) / 180);
-    const w = f.w * v.scale, d = f.d * v.scale;
-    ctx.fillStyle = t.room; ctx.fillRect(-w / 2, -d / 2, w, d);
-    ctx.lineWidth = 1.25; ctx.strokeStyle = t.ink; ctx.strokeRect(-w / 2, -d / 2, w, d);
+    const w = f.w * v.scale, d = f.d * v.scale, circle = f.shape === 'circle';
+    shapePath(ctx, w, d, circle); ctx.fillStyle = t.paper; ctx.fill(); ctx.fillStyle = t.room; ctx.fill();
+    ctx.lineWidth = 1.25; ctx.strokeStyle = t.ink; ctx.stroke();
+    if (o.furnitureSel === f.id) { shapePath(ctx, w + 6, d + 6, circle); ctx.lineWidth = 2; ctx.strokeStyle = t.select; ctx.stroke(); }
     ctx.restore();
-    if (w > 60) { ctx.font = `500 12px ${t.ui}`; ctx.fillStyle = t.roomText; ctx.textAlign = 'center'; ctx.fillText(f.name, c.x, c.y + 4); }
+    if (w > 60) {
+      ctx.font = `500 12px ${t.ui}`; ctx.fillStyle = t.roomText; ctx.textAlign = 'center';
+      ctx.fillText(f.name, c.x, c.y + 4);
+    }
+    if (f.locked) { ctx.font = `600 11px ${t.ui}`; ctx.fillStyle = t.roomSub; ctx.fillText('zamčeno', c.x, c.y + 19); }
+  }
+  const g = o.furnitureGhost;
+  if (g) {
+    const c = toScreen(v, g);
+    ctx.save(); ctx.translate(c.x, c.y); ctx.globalAlpha = 0.55;
+    shapePath(ctx, g.w * v.scale, g.d * v.scale, g.shape === 'circle');
+    ctx.fillStyle = t.paper; ctx.fill(); ctx.setLineDash([6, 4]); ctx.lineWidth = 2; ctx.strokeStyle = t.select; ctx.stroke();
+    ctx.restore();
   }
 }
 

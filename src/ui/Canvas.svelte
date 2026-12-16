@@ -20,7 +20,7 @@
       const ctx = canvas?.getContext('2d');
       if (!ctx || !w) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawFloor(ctx, w, h, app.floor, app.view, { theme: theme(), showDims: app.showDims && app.mode === 'plan', muted: app.mode === 'planner', furniture: app.mode === 'planner', grid: app.snapGrid, preview: app.wall.preview(), selection: app.mode === 'plan' && app.tool === 'select' ? app.selection : null, dimEdit: app.dimEdit ? { wallId: app.dimEdit.wallId, opening: app.dimEdit.opening, diag: app.dimEdit.diag, thick: app.dimEdit.thick, typed: app.dimEdit.typed } : null, issues: app.closureIssues, drawStyle: { thickness: WALL_PRESETS[app.wallType].thickness, justify: app.justify }, openingPreview: app.isOpeningTool ? app.opening.preview : null });
+      drawFloor(ctx, w, h, app.floor, app.view, { theme: theme(), showDims: app.showDims && app.mode === 'plan', muted: app.mode === 'planner', furniture: app.mode === 'planner', furnitureSel: app.pl.selectedId, furnitureDrag: app.pl.dragPos, furnitureGhost: app.pl.armed && app.pl.hoverPt ? { w: app.pl.armed.w, d: app.pl.armed.d, shape: app.pl.armed.shape, ...app.pl.hoverPt } : null, grid: app.snapGrid, preview: app.wall.preview(), selection: app.mode === 'plan' && app.tool === 'select' ? app.selection : null, dimEdit: app.dimEdit ? { wallId: app.dimEdit.wallId, opening: app.dimEdit.opening, diag: app.dimEdit.diag, thick: app.dimEdit.thick, typed: app.dimEdit.typed } : null, issues: app.closureIssues, drawStyle: { thickness: WALL_PRESETS[app.wallType].thickness, justify: app.justify }, openingPreview: app.isOpeningTool ? app.opening.preview : null });
     });
   }
   $effect(() => { void app.rev; void app.view.scale; void app.view.ox; void app.view.oy; void app.snapGrid; void app.dimEdit?.typed; void app.dimEdit?.wallId; void app.dimEdit?.diag; void app.dimEdit?.thick; void app.theme; void app.showDims; void app.mode; if (themeKey !== app.theme) themeVal = undefined; redraw(); });
@@ -41,6 +41,9 @@
   let drawingId: number | null = null;
   let selDrag: number | null = null;
   let gesture: { moved: boolean; dist: number; start: number; maxFingers: number } | null = null;
+  /** Planner, dotyk: položka zasažená prstem při stisku a bod stisku (tažení položky místo posunu plátna) */
+  let plHit: string | null = null;
+  let plStart = { x: 0, y: 0 };
   let lastTap = 0;
   let lastTapPos = { x: -999, y: -999 };
   /** Dvojklepnutí = druhé klepnutí do 300 ms na tomtéž místě (≤ 16 px). */
@@ -79,11 +82,16 @@
       if (!gesture) gesture = { moved: false, dist: 0, start: performance.now(), maxFingers: 0 };
       gesture.maxFingers = Math.max(gesture.maxFingers, touches.size);
       if (touches.size === 1) armLong(e); else clearLong();
+      if (app.mode === 'planner') { plHit = touches.size === 1 ? app.pl.hitAt(world(e))?.id ?? null : null; plStart = world(e); if (touches.size > 1) app.pl.up(); }
       if (drawsWith(e) && touches.size === 1) { drawingId = e.pointerId; app.wall.down(world(e)); app.touch(); }
       else if (drawingId !== null) { drawingId = null; }
       return;
     }
-    // Planner (P1): zdi jen ke čtení → myš i pero jen posouvají plátno
+    // Planner: zdi jsou jen ke čtení; myš a pero vybírají / tahají nábytek, jinak posouvají plátno
+    if (app.mode === 'planner' && e.button === 0 && e.pointerType !== 'touch') {
+      if (app.pl.down(world(e))) { selDrag = e.pointerId; app.touch(); return; }
+      app.touch();
+    }
     if ((e.button !== 0 && e.pointerType === 'mouse') || app.mode === 'planner') { gesture = null; touches.set(-1, local(e)); return; }
     if (app.tool === 'wall') { drawingId = e.pointerId; app.wall.down(world(e)); app.touch(); }
     else if (app.isOpeningTool) { app.opening.move(world(e)); app.touch(); selDrag = e.pointerId; }
@@ -96,6 +104,12 @@
       const prev = touches.get(e.pointerId); if (!prev) return;
       const cur = local(e);
       if (drawingId === e.pointerId) { touches.set(e.pointerId, cur); app.wall.move(world(e)); app.touch(); return; }
+      if (app.mode === 'planner' && plHit && touches.size === 1 && (app.pl.dragging || Math.hypot(cur.x - prev.x, cur.y - prev.y) + (gesture?.dist ?? 0) > 8)) {
+        touches.set(e.pointerId, cur);
+        if (!app.pl.dragging) app.pl.beginDrag(plHit, plStart);
+        if (gesture) gesture.moved = true;
+        app.pl.move(world(e)); app.touch(); return;
+      }
       if (touches.size === 2) {
         const ids = [...touches.keys()]; const a0 = touches.get(ids[0]!)!, b0 = touches.get(ids[1]!)!;
         touches.set(e.pointerId, cur);
@@ -112,7 +126,8 @@
       const prev = touches.get(-1)!, cur = local(e);
       app.view = pan(app.view, cur.x - prev.x, cur.y - prev.y); touches.set(-1, cur); return;
     }
-    if (app.tool === 'wall') { app.wall.move(world(e)); app.touch(); }
+    if (app.mode === 'planner') { if (selDrag === e.pointerId) app.pl.move(world(e)); else app.pl.hover(world(e)); app.touch(); }
+    else if (app.tool === 'wall') { app.wall.move(world(e)); app.touch(); }
     else if (app.isOpeningTool) { app.opening.move(world(e)); app.touch(); }
     else if (selDrag === e.pointerId) { app.select.move(world(e)); app.touch(); }
   }
@@ -122,6 +137,7 @@
     if (e.pointerType === 'touch') {
       const wasDrawing = drawingId === e.pointerId;
       touches.delete(e.pointerId);
+      if (app.mode === 'planner' && app.pl.dragging) { app.pl.up(); app.touch(); plHit = null; if (touches.size === 0) gesture = null; return; }
       if (wasDrawing) {
         drawingId = null;
         if (isDouble(e)) app.wall.finish(); else app.wall.up(world(e));
@@ -132,7 +148,7 @@
         if (!gesture.moved && quick && !wasDrawing) {
           if (gesture.maxFingers === 2) app.undo();
           else if (gesture.maxFingers === 3) app.redo();
-          else if (app.mode !== 'plan') { /* jen čtení */ }
+          else if (app.mode !== 'plan') { if (gesture.maxFingers === 1) { app.pl.down(world(e)); app.pl.up(); app.touch(); } }
           else if (gesture.maxFingers === 1 && app.isOpeningTool) { app.opening.up(world(e)); app.touch(); }
           else if (gesture.maxFingers === 1 && app.tool === 'select') { app.select.pick(world(e)); app.syncDim(); app.touch(); }
         }
@@ -147,6 +163,7 @@
       app.touch();
     } else if (selDrag === e.pointerId) {
       selDrag = null;
+      if (app.mode === 'planner') { app.pl.up(); app.touch(); return; }
       if (app.isOpeningTool) app.opening.up(world(e)); else app.select.up(world(e));
       app.touch();
     } else touches.delete(e.pointerId);
@@ -163,6 +180,21 @@
   function onKey(e: KeyboardEvent) {
     if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.shiftKey ? app.redo() : app.undo(); e.preventDefault(); return; }
     if (e.ctrlKey && e.key.toLowerCase() === 'y') { app.redo(); e.preventDefault(); return; }
+    if (app.mode === 'planner') {
+      if (app.fEdit) {
+        if (/^\d$/.test(e.key)) app.fKey(e.key);
+        else if (e.key === ',' || e.key === '.') app.fKey(',');
+        else if (e.key === 'Backspace') app.fKey('⌫');
+        else if (e.key === 'Enter') app.fKey('OK');
+        else if (e.key === 'Escape') app.fKey('ESC');
+        else return;
+        e.preventDefault(); return;
+      }
+      if (e.key === 'Escape') { app.pl.cancel(); app.pl.selectedId = null; app.touch(); }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && app.pl.selectedId) { app.deleteFurniture(); }
+      else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && app.pl.selectedId) app.rotateFurniture(e.shiftKey ? -90 : 90);
+      return;
+    }
     if (app.mode === 'plan' && app.dimEdit) {
       if (/^\d$/.test(e.key)) app.dimKey(e.key);
       else if (e.key === ',' || e.key === '.') app.dimKey(',');

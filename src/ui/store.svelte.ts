@@ -8,6 +8,9 @@ import { buildWizardItems, wizardProgress, type WizardItem } from '../core/solve
 import { checkClosure, type ClosureIssue } from '../core/solver/closure';
 import { createFloor, normalizeFloor, deleteWallCommand, History, deleteOpeningCommand, resolveDimsCommand, setDiagonalCommand, OPENING_NAMES, setOpeningCommand, setOpeningOffsetCommand, type OpeningPatch, type OpeningKind, setRoomCommand, setWallCommand, setWallLengthCommand, splitWallCommand, type MoveEnd, type DrawWallOptions, type Command, type Floor, type Justify, type WallType } from '../core/model';
 import { SelectTool } from '../tools/selectTool';
+import { FurnitureTool, type Armed } from '../tools/furnitureTool';
+import { addFurnitureCommand, patchFurnitureCommand, removeFurnitureCommand, type Furniture } from '../core/model';
+import { normAngle } from '../core/furniture/geometry';
 import { gridStep, type Viewport } from '../render/viewport';
 import { WallTool } from '../tools/wallTool';
 
@@ -30,6 +33,11 @@ export class AppState {
   wall: WallTool;
   select: SelectTool;
   opening: OpeningTool;
+  pl: FurnitureTool;
+  /** Planner: právě zadávaný rozměr položky na číselné klávesnici (cm; u úhlu stupně) */
+  fEdit = $state<{ field: 'w' | 'd' | 'h' | 'rot'; typed: string } | null>(null);
+  /** vlastní šablony nábytku (uložené mimo projekt) */
+  templates = $state<Armed[]>((() => { try { return JSON.parse(localStorage.getItem('pudorys.furnTemplates') ?? '[]') as Armed[]; } catch { return []; } })());
   /** Právě přepisovaná kóta délky zdi + napsané číslice. */
   dimEdit = $state<{ wallId?: string; opening?: { id: string; field: OpeningField }; diag?: { a: string; b: string }; thick?: string; move: MoveEnd; typed: string } | null>(null);
   /** Průvodce rozměry: zapnutý, index položky v seznamu, přeskočené klíče. */
@@ -62,6 +70,12 @@ export class AppState {
       grid: () => (this.snapGrid ? gridStep(this.view.scale) : 0),
       onPlaced: (id: string) => { this.tool = 'select'; this.select.selection = { kind: 'opening', id }; this.touch(); },
     });
+    this.pl = new FurnitureTool({
+      floor: () => this.history.floor,
+      execute: (c: Command) => { this.history.execute(c); this.changed(); },
+      snapTol: () => 14 / this.view.scale,
+      grid: () => (this.snapGrid ? gridStep(this.view.scale) : 0),
+    });
     this.wall = new WallTool({
       floor: () => this.history.floor,
       execute: (c: Command) => { this.history.execute(c); this.changed(); },
@@ -75,8 +89,72 @@ export class AppState {
   setMode(m: 'plan' | 'planner'): void {
     if (m === this.mode) return;
     this.dimEdit = null; this.wizard.on = false; this.menu = null; this.showClosure = false; this.showExport = false;
-    this.opening.cancel(); this.wall.finish(); this.select.cancel();
+    this.opening.cancel(); this.wall.finish(); this.select.cancel(); this.pl.cancel(); this.fEdit = null;
     this.mode = m; this.touch();
+  }
+  // ------------------------------------------------------------ Planner: nábytek
+
+  /** Vybraná položka (kopie, aby se panel po změně překreslil). */
+  get selectedFurniture(): Furniture | null {
+    void this.rev;
+    this.pl.validate();
+    const f = this.pl.selected;
+    return f ? { ...f, clearance: { ...f.clearance } } : null;
+  }
+  private patchF(p: Partial<Furniture>): void {
+    const f = this.pl.selected; if (!f) return;
+    this.history.execute(patchFurnitureCommand(this.floor, f.id, p)); this.changed();
+  }
+  setFurniture(p: { name?: string; w?: number; d?: number; h?: number; locked?: boolean }): void {
+    const f = this.pl.selected; if (!f) return;
+    const q: Partial<Furniture> = { ...p };
+    if (f.shape === 'circle' && (p.w || p.d)) { q.w = q.d = (p.w ?? p.d)!; }
+    this.patchF(q);
+  }
+  rotateFurniture(deg: number, abs = false): void {
+    const f = this.pl.selected; if (!f) return;
+    this.patchF({ rotation: normAngle(abs ? deg : f.rotation + deg) });
+  }
+  duplicateFurniture(): void {
+    const f = this.pl.selected; if (!f) return;
+    const { id: _id, ...rest } = structuredClone(f);
+    this.history.execute(addFurnitureCommand(this.floor, { ...rest, x: f.x + 300, y: f.y + 300, wall: null, locked: false }));
+    this.pl.selectedId = this.floor.layers.furniture.at(-1)!.id; this.changed();
+  }
+  deleteFurniture(): void {
+    const f = this.pl.selected; if (!f) return;
+    this.history.execute(removeFurnitureCommand(this.floor, f.id)); this.pl.selectedId = null; this.fEdit = null; this.changed();
+  }
+  saveTemplate(): void {
+    const f = this.pl.selected; if (!f) return;
+    const t: Armed = { id: 'mine-' + Date.now().toString(36), name: f.name, category: f.category, shape: f.shape ?? 'rect', w: f.w, d: f.d, h: f.h, clearance: { ...f.clearance } };
+    this.templates = [...this.templates, t];
+    try { localStorage.setItem('pudorys.furnTemplates', JSON.stringify(this.templates)); } catch { /* ok */ }
+  }
+  deleteTemplate(id: string): void {
+    this.templates = this.templates.filter((t) => t.id !== id);
+    try { localStorage.setItem('pudorys.furnTemplates', JSON.stringify(this.templates)); } catch { /* ok */ }
+  }
+  openFurnDim(field: 'w' | 'd' | 'h' | 'rot'): void { this.fEdit = { field, typed: '' }; this.touch(); }
+  get fPrompt(): string {
+    const f = this.pl.selected, e = this.fEdit; if (!f || !e) return '';
+    const what = { w: f.shape === 'circle' ? 'průměr' : 'šířka', d: 'hloubka', h: 'výška', rot: 'otočení' }[e.field];
+    return f.name + ' – ' + what + ': napište ' + (e.field === 'rot' ? '°' : 'cm');
+  }
+  fKey(k: string): void {
+    const e = this.fEdit; if (!e) return;
+    if (/^\d$/.test(k) || (k === ',' && e.field !== 'rot')) this.fEdit = { ...e, typed: e.field === 'rot' ? (e.typed.length < 3 ? e.typed + k : e.typed) : typeCm(e.typed, k) };
+    else if (k === '⌫') this.fEdit = { ...e, typed: e.typed.slice(0, -1) };
+    else if (k === 'ESC') this.fEdit = null;
+    else if (k === 'OK') {
+      if (e.field === 'rot') { if (e.typed) this.rotateFurniture(parseInt(e.typed, 10), true); }
+      else { const v = parseCm(e.typed); if (!(v >= 20)) return; this.setFurniture({ [e.field]: v }); }
+      this.fEdit = null;
+    } else if (k === 'NEXT') {
+      const order: ('w' | 'd' | 'h')[] = ['w', 'd', 'h'];
+      if (e.field === 'rot') this.fEdit = null; else this.fEdit = { field: order[(order.indexOf(e.field) + 1) % 3]!, typed: '' };
+    }
+    this.touch();
   }
   get isOpeningTool(): boolean { return this.tool in OPENING_TOOLS; }
   get selectedOpening() {
@@ -294,10 +372,10 @@ export class AppState {
   get floor(): Floor { return this.history.floor; }
   touch(): void { this.rev++; }
   changed(): void { this.rev++; this.save(); }
-  undo(): void { this.wall.finish(); this.select.cancel(); if (this.history.undo()) this.changed(); }
-  redo(): void { this.wall.finish(); this.select.cancel(); if (this.history.redo()) this.changed(); }
-  replaceFloor(f: Floor): void { this.select.selection = null; this.history = new History(normalizeFloor(f)); this.wall.finish(); this.changed(); }
-  clear(): void { this.select.selection = null; this.history = new History(createFloor()); this.wall.finish(); this.changed(); }
+  undo(): void { this.pl.cancel(); this.wall.finish(); this.select.cancel(); if (this.history.undo()) this.changed(); }
+  redo(): void { this.pl.cancel(); this.wall.finish(); this.select.cancel(); if (this.history.redo()) this.changed(); }
+  replaceFloor(f: Floor): void { this.select.selection = null; this.pl.cancel(); this.pl.selectedId = null; this.fEdit = null; this.history = new History(normalizeFloor(f)); this.wall.finish(); this.changed(); }
+  clear(): void { this.select.selection = null; this.pl.cancel(); this.pl.selectedId = null; this.fEdit = null; this.history = new History(createFloor()); this.wall.finish(); this.changed(); }
 
   private save(): void { try { localStorage.setItem(KEY, JSON.stringify(this.history.floor)); } catch { /* bez úložiště */ } }
   private load(): void {

@@ -227,3 +227,20 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 
 .pm .ver { padding: var(--sp-1) var(--sp-3) var(--sp-2); font-size: 12px; opacity: .6; }
 .toast-pos.upd { top: auto; bottom: calc(var(--gutter) + var(--safe-b, 0px) + 12px); z-index: 25; }
+
+/* ---- Planner: knihovna vybavení (vlevo), jinak stejné komponenty jako Půdorys ---- */
+.lib { position: absolute; left: calc(var(--gutter) + var(--safe-l)); top: calc(var(--gutter) + var(--safe-t) + 52px + var(--sp-2)); width: 272px; max-height: calc(100% - 52px - 3 * var(--gutter) - var(--sp-2) - 64px - var(--safe-t) - var(--safe-b)); display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); }
+.lib header { display: flex; align-items: center; gap: var(--sp-2); }
+.lib h3 { margin: 0; flex: 1; font-size: var(--fs-17); font-weight: var(--fw-semibold); font-family: var(--font-display); }
+.lib-list { display: flex; flex-direction: column; gap: 2px; overflow: auto; min-height: 0; }
+.lib-row { display: flex; align-items: center; gap: var(--sp-1); }
+.lib-item { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-height: var(--hit); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); text-align: left; color: var(--text-1); transition: background var(--dur-fast) var(--ease); }
+.lib-item b { font-size: var(--fs-15); font-weight: var(--fw-medium); }
+.lib-item span { font-size: var(--fs-12); color: var(--text-3); font-family: var(--font-mono); }
+.lib-item:hover { background: var(--hover); }
+.lib-item.on { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.lib-item.on b { color: var(--accent-text); }
+.lib-item:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.dimseg button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 52px; }
+.dimseg small { font-size: var(--fs-11); color: var(--text-3); font-weight: var(--fw-medium); }
+.dimseg b { font-family: var(--font-mono); font-size: var(--fs-17); font-weight: var(--fw-semibold); }

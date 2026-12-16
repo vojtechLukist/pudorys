@@ -72,6 +72,8 @@ export interface Furniture {
   catalogId: string | null;
   name: string;
   category: FurnitureCategory;
+  /** tvar půdorysu (výchozí obdélník); u kruhu je w = d = průměr */
+  shape?: 'rect' | 'circle';
   w: number; d: number; h: number;
   x: number; y: number;
   rotation: number;

@@ -7,6 +7,8 @@
   import WizardBar from './WizardBar.svelte';
   import ClosurePanel from './ClosurePanel.svelte';
   import ExportPanel from './ExportPanel.svelte';
+  import PlannerLibrary from './PlannerLibrary.svelte';
+  import FurniturePanel from './FurniturePanel.svelte';
   import Icon from './Icon.svelte';
   import { AppState } from './store.svelte';
   import { zoomAt } from '../render/viewport';
@@ -91,6 +93,7 @@
   const tools = [['select', 'Výběr', 'select'], ['wall', 'Zeď', 'wall'], ['window', 'Okno', 'window'], ['door', 'Dveře', 'door'], ['passage', 'Otvor', 'opening']] as const;
 
   function key(k: string) {
+    if (app.mode === 'planner') { app.fKey(k); return; }
     if (app.dimEdit) { app.dimKey(k); return; }
     if (k === '⌫') app.wall.backspace();
     else if (k === 'OK') app.wall.enter();
@@ -190,7 +193,7 @@
     </aside>
   {/if}
   {#if showProps}<WallPanel {app} /><RoomPanel {app} /><OpeningPanel {app} />{/if}
-  {#if plan}<ClosurePanel {app} /><ExportPanel {app} />{/if}
+  {#if plan}<ClosurePanel {app} /><ExportPanel {app} />{:else}<PlannerLibrary {app} /><FurniturePanel {app} />{/if}
 
   {#if showEmpty}
     <section class="empty panel" style="pointer-events:none">
@@ -214,7 +217,12 @@
     {/if}
     {#if plan}<WizardBar {app} />{/if}
     {#if !plan}
-      <div class="toast" role="note"><Icon name="layers" size={22} /><span>Planner: zdi a otvory jsou jen ke čtení. Knihovna nábytku přijde v dalším kroku.</span></div>
+      {#if app.fEdit}
+        <Keypad typed={app.fEdit.typed} active={true} onkey={key} prompt={app.fPrompt} unit={app.fEdit.field === 'rot' ? '°' : 'cm'}
+          nextLabel={app.fEdit.field === 'rot' ? 'Hotovo' : 'Další rozměr'} oncancel={() => app.fKey('ESC')} />
+      {:else if app.rev >= 0 && app.pl.armed}
+        <div class="toast" role="status"><Icon name="plus" size={22} /><span>Klepněte do plánu: {app.pl.armed.name}</span><button class="btn" onclick={() => { app.pl.arm(null); app.touch(); }}>Zrušit</button></div>
+      {/if}
     {:else if app.dimEdit}
       {#if app.dimEdit.wallId}
         <div class="mv panel" style="padding:var(--sp-2) var(--sp-3)">
