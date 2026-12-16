@@ -12,6 +12,7 @@
   import { zoomAt } from '../render/viewport';
   import type { WallType, Justify } from '../core/model';
   import { exportJson, parseProject, saveFile } from './files';
+  import { updater, APP_VERSION } from './update.svelte';
 
   const app = new AppState();
   if (import.meta.env.DEV) (window as unknown as { __app: AppState }).__app = app;
@@ -31,6 +32,11 @@
     projectMenu = false;
     const r = await saveFile('pudorys.pudorys', exportJson(app.floor, app.projectName));
     if (r === 'saved') say('Uloženo'); else if (r === 'copied') say('Zkopírováno do schránky'); else say('Uložení se nepodařilo', 'err');
+  }
+  async function checkUpdate() {
+    say('Hledám novou verzi…');
+    const ready = await updater.check();
+    if (!ready) say('Máte nejnovější verzi');
   }
   async function open(e: Event) {
     const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
@@ -146,6 +152,8 @@
       <button onclick={save}><span class="ic"><Icon name="file" size={22} /></span>Uložit do souboru</button>
       <button onclick={() => { projectMenu = false; fileInput.click(); }}><span class="ic"><Icon name="file" size={22} /></span>Otevřít soubor</button>
       <button onclick={() => app.setTheme(app.theme === 'dark' ? 'light' : 'dark')}><span class="ic"><Icon name={app.theme === 'dark' ? 'sun' : 'moon'} size={22} /></span>{app.theme === 'dark' ? 'Světlý režim' : 'Tmavý režim'}</button>
+      <button onclick={checkUpdate} disabled={updater.checking}><span class="ic"><Icon name="info" size={22} /></span>Zkontrolovat aktualizace</button>
+      <div class="ver">Verze {APP_VERSION}</div>
       <hr />
       <button class="danger" onclick={clearAsk}><span class="ic"><Icon name="trash" size={22} /></span>{confirmClear ? 'Opravdu smazat vše?' : 'Nový projekt'}</button>
     </div>
@@ -226,6 +234,10 @@
         idle={app.justify === 'inner' ? 'Čára = vnitřní líc, zeď roste ven z místnosti' : app.justify === 'outer' ? 'Čára = vnější líc, zeď roste dovnitř' : 'Čára = osa zdi'} />
     {/if}
   </div>
+
+  {#if updater.ready}
+    <div class="toast-pos upd"><div class="toast ok" role="status"><Icon name="check" size={22} /><span>Je tu nová verze aplikace</span><button class="btn primary" onclick={() => updater.reload()}>Aktualizovat</button></div></div>
+  {/if}
 
   {#if toast}
     <div class="toast-pos"><div class="toast {toast.kind}" role="status"><Icon name={toast.kind === 'ok' ? 'check' : 'alert'} size={22} /><span>{toast.text}</span></div></div>
